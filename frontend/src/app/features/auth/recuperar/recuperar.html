@@ -36,7 +36,12 @@
                 [class.is-invalid]="invalido(formCorreo.controls.correo)" />
               <app-campo-error [control]="formCorreo.controls.correo" [enviado]="enviado()" />
             </div>
-            <button type="submit" class="btn btn-primary w-100 btn-lg" [disabled]="formCorreo.invalid && enviado()">Enviar código</button>
+            <button type="submit" class="btn btn-primary w-100 btn-lg" [disabled]="(formCorreo.invalid && enviado()) || enviando()" [attr.aria-busy]="enviando()">
+              @if (enviando()) {
+                <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+              }
+              Enviar código
+            </button>
           </form>
         }
         @case (2) {
@@ -45,9 +50,13 @@
               <div class="d-flex gap-3">
                 <i class="bi bi-envelope-paper fs-3" aria-hidden="true"></i>
                 <div>
-                  <strong class="d-block">Simulación del correo</strong>
-                  <span class="small">{{ a.mensaje }} Como esta demo no tiene servidor de correo, el código es:</span>
-                  <span class="codigo-simulado" aria-label="Código de verificación">{{ a.codigo }}</span>
+                  @if (a.codigo) {
+                    <strong class="d-block">Simulación del correo</strong>
+                    <span class="small">{{ a.mensaje }} Como esta demo no tiene servidor de correo, el código es:</span>
+                    <span class="codigo-simulado" aria-label="Código de verificación">{{ a.codigo }}</span>
+                  } @else {
+                    <span class="small">{{ a.mensaje }}</span>
+                  }
                 </div>
               </div>
             </div>
@@ -61,8 +70,13 @@
               <app-campo-error [control]="formCodigo.controls.codigo" [enviado]="enviado()" [mensajes]="{ minlength: 'El código tiene 6 dígitos.' }" />
             </div>
             <div class="d-flex flex-column flex-sm-row gap-2">
-              <button type="button" class="btn btn-outline-secondary" (click)="reenviar()">Enviar otro código</button>
-              <button type="submit" class="btn btn-primary flex-grow-1" [disabled]="formCodigo.invalid && enviado()">Verificar código</button>
+              <button type="button" class="btn btn-outline-secondary" (click)="reenviar()" [disabled]="enviando()">Enviar otro código</button>
+              <button type="submit" class="btn btn-primary flex-grow-1" [disabled]="(formCodigo.invalid && enviado()) || enviando()" [attr.aria-busy]="enviando()">
+                @if (enviando()) {
+                  <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                }
+                Verificar código
+              </button>
             </div>
           </form>
         }
@@ -75,14 +89,19 @@
                 [class.is-invalid]="invalido(formPassword.controls.password)" />
               <app-campo-error [control]="formPassword.controls.password" [enviado]="enviado()" />
             </div>
-            <app-checklist-password idLista="reglas-recuperar" [control]="formPassword.controls.password" [nombreUsuario]="nombreUsuario()" />
+            <app-checklist-password idLista="reglas-recuperar" [control]="formPassword.controls.password" />
             <div class="mb-4 mt-3">
               <label for="rc-confirmacion" class="form-label">Repite la contraseña</label>
               <input id="rc-confirmacion" type="password" class="form-control" formControlName="confirmacion" required
                 maxlength="20" autocomplete="new-password" [class.is-invalid]="invalido(formPassword.controls.confirmacion)" />
               <app-campo-error [control]="formPassword.controls.confirmacion" [enviado]="enviado()" />
             </div>
-            <button type="submit" class="btn btn-primary w-100 btn-lg" [disabled]="formPassword.invalid && enviado()">Guardar contraseña</button>
+            <button type="submit" class="btn btn-primary w-100 btn-lg" [disabled]="(formPassword.invalid && enviado()) || enviando()" [attr.aria-busy]="enviando()">
+              @if (enviando()) {
+                <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+              }
+              Guardar contraseña
+            </button>
           </form>
         }
       }

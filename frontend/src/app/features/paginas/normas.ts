@@ -23,7 +23,7 @@ import { ModeracionFacade } from '../../core/facades/moderacion.facade';
     </section>
     <div class="container pb-5">
       <div class="row g-3">
-        @for (n of moderacion.normas(); track n.id) {
+        @for (n of moderacion.normasActivas(); track n.id) {
           <div class="col-12 col-md-6 col-lg-4">
             <article class="panel norma-card h-100">
               <div class="d-flex justify-content-between align-items-center mb-2">

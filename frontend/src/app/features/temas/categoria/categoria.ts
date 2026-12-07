@@ -2,15 +2,20 @@ import { Component, computed, inject, input, numberAttribute } from '@angular/co
 import { RouterLink } from '@angular/router';
 import { AuthFacade } from '../../../core/facades/auth.facade';
 import { ForoFacade } from '../../../core/facades/foro.facade';
+import { Cargando } from '../../../shared/components/cargando';
 import { EstadoVacio } from '../../../shared/components/estado-vacio';
 import { TemaCard } from '../../../shared/components/tema-card';
 
 /** Página contenedora: temas de una categoría. */
 @Component({
   selector: 'app-categoria-pagina',
-  imports: [RouterLink, TemaCard, EstadoVacio],
+  imports: [RouterLink, TemaCard, EstadoVacio, Cargando],
   template: `
-    @if (categoria(); as cat) {
+    @if (!foro.listo()) {
+      <div class="container py-5">
+        <app-cargando texto="Cargando la categoría..." />
+      </div>
+    } @else if (categoria(); as cat) {
       <section class="cabecera-pagina cabecera-categoria">
         <div class="container">
           <nav aria-label="Ruta de navegación">

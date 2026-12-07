@@ -6,11 +6,14 @@ import { NotificacionService } from '../../../core/services/notificacion.service
 import { sinSoloEspacios } from '../../../core/validators/agora.validators';
 import { CampoError } from '../../../shared/components/campo-error';
 
-/** Cuentas de prueba, las mismas del script de la base de datos. */
+/**
+ * Cuentas de prueba, las mismas del script de la base de datos y del README. Son públicas a propósito, para la
+ * demostración (NOSONAR marca que esa alerta de SonarQube ya se revisó).
+ */
 const CUENTAS_DEMO = [
-  { usuario: 'admin', password: 'Admin2026!', rol: 'Administrador' },
-  { usuario: 'moderador', password: 'Moder2026!', rol: 'Moderador' },
-  { usuario: 'camila.diaz', password: 'Usuario2026!', rol: 'Usuario' },
+  { usuario: 'admin', password: 'Admin2026!', rol: 'Administrador' }, // NOSONAR
+  { usuario: 'moderador', password: 'Moder2026!', rol: 'Moderador' }, // NOSONAR
+  { usuario: 'camila.diaz', password: 'Usuario2026!', rol: 'Usuario' }, // NOSONAR
 ];
 
 /** Página contenedora: inicio de sesión con nombre de usuario o correo. */
@@ -29,6 +32,8 @@ export class Login {
 
   protected readonly cuentasDemo = CUENTAS_DEMO;
   protected readonly enviado = signal(false);
+  /** true mientras se espera la respuesta del backend; evita el doble envío. */
+  protected readonly enviando = signal(false);
   protected readonly verPassword = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -53,14 +58,17 @@ export class Login {
     this.error.set(null);
   }
 
-  protected ingresar(): void {
+  protected async ingresar(): Promise<void> {
     this.enviado.set(true);
     this.form.markAllAsTouched();
-    if (this.form.invalid) {
+    if (this.form.invalid || this.enviando()) {
       return;
     }
     const { identificador, password } = this.form.getRawValue();
-    const resultado = this.auth.iniciarSesion(identificador.trim(), password);
+    this.enviando.set(true);
+    const resultado = await this.auth.iniciarSesion(identificador.trim(), password).finally(() =>
+      this.enviando.set(false),
+    );
     if (!resultado.ok) {
       this.error.set(resultado.mensaje);
       return;
@@ -68,6 +76,6 @@ export class Login {
     this.error.set(null);
     this.notificaciones.exito(resultado.mensaje);
     const destino = this.volver();
-    this.router.navigateByUrl(destino && destino.startsWith('/') && !destino.startsWith('//') ? destino : '/');
+    void this.router.navigateByUrl(destino && destino.startsWith('/') && !destino.startsWith('//') ? destino : '/');
   }
 }

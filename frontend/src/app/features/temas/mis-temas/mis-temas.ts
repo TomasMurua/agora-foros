@@ -1,10 +1,12 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ForoFacade } from '../../../core/facades/foro.facade';
 import { Tema } from '../../../core/models/foro.model';
+import { Resultado } from '../../../core/models/resultado.model';
 import { ConfirmacionService } from '../../../core/services/confirmacion.service';
 import { NotificacionService } from '../../../core/services/notificacion.service';
+import { Cargando } from '../../../shared/components/cargando';
 import { EstadoBadge } from '../../../shared/components/estado-badge';
 import { EstadoVacio } from '../../../shared/components/estado-vacio';
 import { PluralPipe } from '../../../shared/pipes/plural.pipe';
@@ -12,20 +14,24 @@ import { PluralPipe } from '../../../shared/pipes/plural.pipe';
 /** Página contenedora: temas publicados por la persona con sesión iniciada. */
 @Component({
   selector: 'app-mis-temas',
-  imports: [RouterLink, DatePipe, EstadoBadge, EstadoVacio, PluralPipe],
+  imports: [RouterLink, DatePipe, Cargando, EstadoBadge, EstadoVacio, PluralPipe],
   template: `
     <section class="cabecera-pagina">
       <div class="container d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3">
         <div>
           <p class="eyebrow">Tu actividad</p>
           <h1 class="titulo-pagina">Mis temas</h1>
-          <p class="bajada-pagina mb-0">{{ foro.misTemas().length | plural: 'tema publicado' : 'temas publicados' }} · {{ totalVistas() | plural: 'vista' : 'vistas' }} en total</p>
+          @if (foro.listo()) {
+            <p class="bajada-pagina mb-0">{{ foro.misTemas().length | plural: 'tema publicado' : 'temas publicados' }} · {{ totalVistas() | plural: 'vista' : 'vistas' }} en total</p>
+          }
         </div>
         <a class="btn btn-primary" routerLink="/temas/nuevo"><i class="bi bi-plus-lg" aria-hidden="true"></i> Publicar tema</a>
       </div>
     </section>
     <div class="container pb-5">
-      @if (foro.misTemas().length) {
+      @if (!foro.listo()) {
+        <app-cargando texto="Cargando tus temas..." />
+      } @else if (foro.misTemas().length) {
         <div class="lista-filas">
           @for (r of foro.misTemas(); track r.tema.id) {
             <div class="fila">
@@ -44,12 +50,12 @@ import { PluralPipe } from '../../../shared/pipes/plural.pipe';
                     <a class="btn btn-sm btn-outline-primary" [routerLink]="['/temas', r.tema.id, 'editar']" [attr.aria-label]="'Editar ' + r.tema.titulo"><i class="bi bi-pencil" aria-hidden="true"></i></a>
                   }
                   @if (foro.puedeCambiarEstado(r.tema)) {
-                    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="alternar(r.tema)"
+                    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="alternar(r.tema)" [disabled]="procesando()"
                       [attr.aria-label]="(r.tema.estado === 'ABIERTO' ? 'Cerrar ' : 'Reabrir ') + r.tema.titulo">
                       <i class="bi" [class.bi-lock]="r.tema.estado === 'ABIERTO'" [class.bi-unlock]="r.tema.estado !== 'ABIERTO'" aria-hidden="true"></i>
                     </button>
                   }
-                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="eliminar(r.tema)" [attr.aria-label]="'Eliminar ' + r.tema.titulo"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="eliminar(r.tema)" [disabled]="procesando()" [attr.aria-label]="'Eliminar ' + r.tema.titulo"><i class="bi bi-trash" aria-hidden="true"></i></button>
                 </div>
               </div>
             </div>
@@ -72,11 +78,17 @@ export class MisTemas {
     this.foro.misTemas().reduce((suma, r) => suma + r.tema.vistas, 0),
   );
 
-  protected alternar(tema: Tema): void {
-    this.notificaciones.resultado(this.foro.alternarEstadoTema(tema.id));
+  /** true mientras ms-foro responde un cambio: los botones de las filas quedan deshabilitados. */
+  protected readonly procesando = signal(false);
+
+  protected async alternar(tema: Tema): Promise<void> {
+    await this.procesar(() => this.foro.alternarEstadoTema(tema.id));
   }
 
   protected async eliminar(tema: Tema): Promise<void> {
+    if (this.procesando()) {
+      return;
+    }
     const ok = await this.confirmacion.confirmar({
       titulo: 'Eliminar tema',
       mensaje: `Vas a eliminar "${tema.titulo}" y todos sus comentarios. Esta acción no se puede deshacer.`,
@@ -84,7 +96,20 @@ export class MisTemas {
       peligro: true,
     });
     if (ok) {
-      this.notificaciones.resultado(this.foro.eliminarTema(tema.id));
+      await this.procesar(() => this.foro.eliminarTema(tema.id));
+    }
+  }
+
+  /** Ejecuta la operación una sola vez a la vez y muestra su mensaje. */
+  private async procesar(operacion: () => Promise<Resultado<unknown>>): Promise<void> {
+    if (this.procesando()) {
+      return;
+    }
+    this.procesando.set(true);
+    try {
+      this.notificaciones.resultado(await operacion());
+    } finally {
+      this.procesando.set(false);
     }
   }
 }
