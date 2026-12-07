@@ -33,6 +33,17 @@ public class ComentarioService {
                 .map(ComentarioResponse::desde).toList();
     }
 
+    /** Lista general con filtros opcionales. Los baneados (o de temas baneados) solo los ven MODERADOR y ADMIN. */
+    @Transactional(readOnly = true)
+    public List<ComentarioResponse> listar(Long usuarioId, Boolean baneado, UsuarioActual actual) {
+        boolean verBaneados = TemaService.puedeModerar(actual);
+        return comentarioRepository.findAllByOrderByFechaCreacionAsc().stream()
+                .filter(c -> verBaneados || !(c.estaBaneado() || c.getTema().estaBaneado()))
+                .filter(c -> usuarioId == null || usuarioId.equals(c.getUsuarioId()))
+                .filter(c -> baneado == null || baneado == c.estaBaneado())
+                .map(ComentarioResponse::desde).toList();
+    }
+
     @Transactional(readOnly = true)
     public ComentarioResponse obtener(Long id, UsuarioActual actual) {
         Comentario comentario = buscarEntidad(id);

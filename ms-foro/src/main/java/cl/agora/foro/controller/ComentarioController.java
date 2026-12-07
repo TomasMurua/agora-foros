@@ -1,5 +1,8 @@
 package cl.agora.foro.controller;
 
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
+
 import cl.agora.foro.dto.BaneoRequest;
 import cl.agora.foro.dto.ComentarioRequest;
 import cl.agora.foro.dto.ComentarioResponse;
@@ -9,6 +12,7 @@ import cl.agora.foro.security.UsuarioActual;
 import cl.agora.foro.service.ComentarioService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,6 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Comentarios individuales. Para listar o agregar comentarios de un tema ver TemaController. */
@@ -29,6 +34,21 @@ public class ComentarioController {
 
     private final ComentarioService comentarioService;
     private final ComentarioModelAssembler assembler;
+
+    /**
+     * Comentarios de todo el foro, del más antiguo al más nuevo. Filtros opcionales:
+     * ?usuarioId=3 (comentarios de una persona) y ?baneado=true (cola de moderación).
+     * Quien no modera no ve comentarios baneados ni los de temas baneados.
+     */
+    @GetMapping
+    public ResponseEntity<CollectionModel<EntityModel<ComentarioResponse>>> listar(
+            @RequestParam(required = false) Long usuarioId,
+            @RequestParam(required = false) Boolean baneado,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(assembler.toCollectionModel(
+                        comentarioService.listar(usuarioId, baneado, UsuarioActual.desde(jwt)))
+                .add(linkTo(methodOn(ComentarioController.class).listar(usuarioId, baneado, null)).withSelfRel()));
+    }
 
     @GetMapping("/{id}")
     public ResponseEntity<EntityModel<ComentarioResponse>> obtener(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {

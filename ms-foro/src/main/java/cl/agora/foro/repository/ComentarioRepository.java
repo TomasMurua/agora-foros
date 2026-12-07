@@ -13,6 +13,8 @@ public interface ComentarioRepository extends JpaRepository<Comentario, Long> {
 
     List<Comentario> findByTemaIdOrderByFechaCreacionAsc(Long temaId);
 
+    List<Comentario> findAllByOrderByFechaCreacionAsc();
+
     long countByTemaId(Long temaId);
 
     @Query("select count(c) from Comentario c where c.tema.id = :temaId and c.baneado = :baneado")
