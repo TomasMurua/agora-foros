@@ -11,7 +11,6 @@ import {
   nombrePersonaValido,
   nombreUsuarioValido,
   passwordSegura,
-  valorUnico,
 } from '../../../core/validators/agora.validators';
 import { CampoError } from '../../../shared/components/campo-error';
 import { ChecklistPassword } from '../../../shared/components/checklist-password';
@@ -30,6 +29,8 @@ export class Registro {
   protected readonly patrones = PATRONES;
   protected readonly limites = LIMITES;
   protected readonly enviado = signal(false);
+  /** true mientras se espera la respuesta del backend; evita el doble envío. */
+  protected readonly enviando = signal(false);
   protected readonly verPassword = signal(false);
 
   protected readonly form = new FormGroup(
@@ -50,7 +51,6 @@ export class Registro {
           Validators.minLength(LIMITES.nombreUsuario.min),
           Validators.maxLength(LIMITES.nombreUsuario.max),
           nombreUsuarioValido,
-          valorUnico((v) => this.auth.existeNombreUsuario(v)),
         ],
       }),
       correo: new FormControl('', {
@@ -60,7 +60,6 @@ export class Registro {
           Validators.maxLength(LIMITES.correo.max),
           Validators.email,
           correoValido,
-          valorUnico((v) => this.auth.existeCorreo(v)),
         ],
       }),
       password: new FormControl('', {
@@ -89,17 +88,27 @@ export class Registro {
     return c.invalid && (c.touched || this.enviado());
   }
 
-  protected registrar(): void {
+  /**
+   * Si el nombre de usuario o el correo ya están tomados, ms-usuarios responde
+   * 409 y la fachada devuelve ese mensaje, que se muestra como aviso de error.
+   */
+  protected async registrar(): Promise<void> {
     this.enviado.set(true);
     this.form.markAllAsTouched();
+    if (this.enviando()) {
+      return;
+    }
     if (this.form.invalid) {
       this.notificaciones.error('Revisa los campos marcados en rojo.');
       return;
     }
     const { nombreCompleto, nombreUsuario, correo, password } = this.form.getRawValue();
-    const resultado = this.auth.registrar({ nombreCompleto, nombreUsuario, correo, password });
+    this.enviando.set(true);
+    const resultado = await this.auth
+      .registrar({ nombreCompleto, nombreUsuario, correo, password })
+      .finally(() => this.enviando.set(false));
     if (this.notificaciones.resultado(resultado)) {
-      this.router.navigate(['/perfil']);
+      void this.router.navigate(['/perfil']);
     }
   }
 }

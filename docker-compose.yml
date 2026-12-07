@@ -2,6 +2,13 @@
 #   docker compose up -d oracle     -> solo la base de datos (para correr los servicios con ./mvnw)
 #   docker compose up -d --build    -> todo con Docker
 # Frontend: http://localhost:8080  ms-usuarios: 8081  ms-foro: 8082  ms-moderacion: 8083
+x-entorno-comun: &comun
+  DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+  JWT_SECRET: ${JWT_SECRET:-agora-foros-clave-local-de-desarrollo-2026-cambiar}
+  CORS_ORIGENES: http://localhost:8080,http://localhost:4200
+  LOG_NIVEL: INFO
+  TZ: America/Santiago
+
 services:
   oracle:
     image: gvenzl/oracle-free:23-slim-faststart
@@ -23,23 +30,21 @@ services:
 
   ms-usuarios:
     build: ./ms-usuarios
-    image: agora-foros/ms-usuarios:2.0.0
+    image: agora-foros/ms-usuarios:3.0.0
     container_name: agora-ms-usuarios
     depends_on:
       oracle:
         condition: service_healthy
-    environment: &comun
-      DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
-      JWT_SECRET: ${JWT_SECRET:-agora-foros-clave-local-de-desarrollo-2026-cambiar}
-      CORS_ORIGENES: http://localhost:8080,http://localhost:4200
-      LOG_NIVEL: INFO
-      TZ: America/Santiago
+    environment:
+      <<: *comun
+      # Sin servidor de correo: el código de recuperación vuelve en la respuesta (solo para la demo local)
+      RECUPERACION_MOSTRAR_CODIGO: "true"
     ports:
       - "8081:8081"
 
   ms-foro:
     build: ./ms-foro
-    image: agora-foros/ms-foro:2.0.0
+    image: agora-foros/ms-foro:3.0.0
     container_name: agora-ms-foro
     depends_on:
       oracle:
@@ -51,7 +56,7 @@ services:
 
   ms-moderacion:
     build: ./ms-moderacion
-    image: agora-foros/ms-moderacion:2.0.0
+    image: agora-foros/ms-moderacion:3.0.0
     container_name: agora-ms-moderacion
     depends_on:
       oracle:
@@ -65,7 +70,7 @@ services:
 
   frontend:
     build: ./frontend
-    image: agora-foros/frontend:2.0.0
+    image: agora-foros/frontend:3.0.0
     container_name: agora-frontend
     ports:
       - "8080:80"

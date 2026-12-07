@@ -18,22 +18,21 @@
           <app-contador-caracteres class="ms-auto" [control]="form.controls.descripcion" [maximo]="limites.descripcion.max" />
         </div>
       </div>
-      <fieldset class="mb-4">
-        <legend class="form-label fs-6">Ícono</legend>
-        <div class="selector-icono">
-          @for (i of iconos; track i.valor) {
-            <input type="radio" class="btn-check" name="icono" formControlName="icono" [id]="'icono-' + i.valor" [value]="i.valor" />
-            <label class="btn btn-outline-secondary" [for]="'icono-' + i.valor" [title]="i.nombre">
-              <i class="bi" [class]="'bi bi-' + i.valor" aria-hidden="true"></i><span class="visually-hidden">{{ i.nombre }}</span>
-            </label>
-          }
+      <div class="d-flex align-items-center gap-3 mb-4">
+        <span class="categoria-icono"><i class="bi" [class]="'bi bi-' + iconoVistaPrevia()" aria-hidden="true"></i></span>
+        <div>
+          <span class="form-label d-block mb-0">Ícono</span>
+          <span class="small texto-suave">El ícono se elige según el nombre.</span>
         </div>
-      </fieldset>
+      </div>
       <div class="d-flex gap-2">
         @if (editandoId()) {
-          <button type="button" class="btn btn-outline-secondary" (click)="cancelar()">Cancelar</button>
+          <button type="button" class="btn btn-outline-secondary" [disabled]="procesando()" (click)="cancelar()">Cancelar</button>
         }
-        <button type="submit" class="btn btn-primary flex-grow-1" [disabled]="form.invalid && enviado()">
+        <button type="submit" class="btn btn-primary flex-grow-1" [disabled]="(form.invalid && enviado()) || procesando()">
+          @if (procesando()) {
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          }
           {{ editandoId() ? 'Guardar cambios' : 'Crear categoría' }}
         </button>
       </div>
@@ -53,8 +52,8 @@
               </div>
             </div>
             <div class="col-12 col-md-4 d-flex gap-1 justify-content-md-end">
-              <button type="button" class="btn btn-sm btn-outline-primary" (click)="editar(c)"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</button>
-              <button type="button" class="btn btn-sm btn-outline-danger" (click)="eliminar(c)" [attr.aria-label]="'Eliminar ' + c.nombre"><i class="bi bi-trash" aria-hidden="true"></i></button>
+              <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="procesando()" (click)="editar(c)"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" [disabled]="procesando()" (click)="eliminar(c)" [attr.aria-label]="'Eliminar ' + c.nombre"><i class="bi bi-trash" aria-hidden="true"></i></button>
             </div>
           </div>
         </div>

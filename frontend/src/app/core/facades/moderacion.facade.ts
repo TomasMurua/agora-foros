@@ -1,4 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
+import { mensajeDeError } from '../api/api';
 import {
   DatosReporte,
   DatosSancion,
@@ -42,8 +43,9 @@ export interface SancionDetallada {
 /**
  * Patrón Facade: todo lo que hace el equipo de moderación pasa por aquí
  * (reportes, baneos, restauraciones y el historial de sanciones). Por dentro
- * coordina cinco repositorios; los componentes solo ven métodos con nombres
- * del negocio, como reportar() o banear().
+ * coordina seis repositorios y dos microservicios (ms-moderacion y ms-foro);
+ * los componentes solo ven métodos con nombres del negocio, como reportar() o
+ * banear().
  *
  * Patrón Observer: reportesPendientes, contenidoBaneado y sanciones son
  * computed que observan los repositorios. El contador de reportes de la barra
@@ -62,6 +64,9 @@ export class ModeracionFacade {
 
   readonly normas = computed(() => [...this.normasRepo.todos()].sort((a, b) => a.id - b.id));
 
+  /** Normas que se pueden citar al reportar o banear. */
+  readonly normasActivas = computed(() => this.normas().filter((n) => n.activa));
+
   readonly reportesPendientes = computed(() =>
     this.reportesRepo
       .todos()
@@ -78,7 +83,9 @@ export class ModeracionFacade {
       .map((r) => this.detallar(r)),
   );
 
-  readonly cantidadPendientes = computed(() => this.reportesPendientes().length);
+  readonly cantidadPendientes = computed(() =>
+    this.auth.esModerador() ? this.reportesPendientes().length : 0,
+  );
 
   /** Reportes que envió la persona con sesión, los más recientes primero. */
   readonly misReportes = computed(() => {
@@ -120,10 +127,66 @@ export class ModeracionFacade {
       }),
   );
 
-  /** Lista de usuarios de solo lectura para el moderador (sin contraseñas). */
-  readonly usuarios = computed(() =>
-    this.usuariosRepo.todos().map(({ password: _password, ...resto }) => resto),
-  );
+  /** Lista de usuarios de solo lectura para el moderador. */
+  readonly usuarios = computed(() => this.usuariosRepo.todos());
+
+  /**
+   * Pide normas y, según el rol, reportes y sanciones. Se llama al abrir la
+   * aplicación y cada vez que cambia el rol de la sesión.
+   */
+  async recargar(): Promise<Resultado> {
+    try {
+      const cargas: Promise<unknown>[] = [this.normasRepo.cargar()];
+      if (this.auth.estaAutenticado()) {
+        cargas.push(this.reportesRepo.cargar(this.auth.esModerador()));
+      } else {
+        this.reportesRepo.vaciar();
+      }
+      if (this.auth.esModerador()) {
+        cargas.push(this.sancionesRepo.cargar());
+      } else {
+        this.sancionesRepo.vaciar();
+      }
+      await Promise.all(cargas);
+      return exito('Datos de moderación actualizados.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
+  }
+
+  /**
+   * Datos del panel de moderación: reportes, sanciones, todos los comentarios
+   * (para mostrar el texto de lo reportado y los baneados) y las cuentas.
+   */
+  async cargarPanel(): Promise<Resultado> {
+    if (!this.auth.esModerador()) {
+      return fallo('Solo el equipo de moderación puede ver este panel.');
+    }
+    try {
+      await Promise.all([
+        this.reportesRepo.cargar(true),
+        this.sancionesRepo.cargar(),
+        this.comentariosRepo.cargar(),
+        this.usuariosRepo.cargar(),
+      ]);
+      return exito('Panel actualizado.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
+  }
+
+  /** Datos de "Mis reportes": los reportes propios y los comentarios, para mostrar qué se reportó. */
+  async cargarMisReportes(): Promise<Resultado> {
+    if (!this.auth.estaAutenticado()) {
+      return fallo('Debes iniciar sesión.');
+    }
+    try {
+      await Promise.all([this.reportesRepo.cargar(this.auth.esModerador()), this.comentariosRepo.cargar()]);
+      return exito('Reportes actualizados.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
+  }
 
   normaPorId(id: number | null): Norma | undefined {
     return id ? this.normasRepo.buscarPorId(id) : undefined;
@@ -140,45 +203,39 @@ export class ModeracionFacade {
     );
   }
 
-  reportar(datos: DatosReporte): Resultado<Reporte> {
+  async reportar(datos: DatosReporte): Promise<Resultado<Reporte>> {
     const usuario = this.auth.usuarioActual();
     if (!usuario) {
       return fallo('Debes iniciar sesión para reportar.');
     }
-    if (!this.normasRepo.buscarPorId(Number(datos.normaId))) {
+    if (!this.normasRepo.buscarPorId(Number(datos.normaId))?.activa) {
       return fallo('Elige la norma que se infringe.');
     }
     const contenido =
       datos.tipoContenido === 'TEMA'
         ? this.temasRepo.buscarPorId(datos.contenidoId)
         : this.comentariosRepo.buscarPorId(datos.contenidoId);
-    if (!contenido) {
-      return fallo('El contenido que quieres reportar ya no existe.');
-    }
-    if (contenido.usuarioId === usuario.id) {
+    if (contenido && contenido.usuarioId === usuario.id) {
       return fallo('No puedes reportar tu propio contenido.');
     }
     if (this.yaReportado(datos.tipoContenido, datos.contenidoId)) {
       return fallo('Ya reportaste este contenido. El equipo de moderación lo está revisando.');
     }
-    const reporte = this.reportesRepo.crear({
-      tipoContenido: datos.tipoContenido,
-      contenidoId: datos.contenidoId,
-      normaId: Number(datos.normaId),
-      motivo: datos.motivo.trim(),
-      reportanteId: usuario.id,
-      reportante: usuario.nombreUsuario,
-      estado: 'PENDIENTE',
-      fechaCreacion: new Date().toISOString(),
-      fechaResolucion: null,
-      resueltoPor: null,
-      resolucion: null,
-    });
-    return exito('Gracias. Tu reporte llegó al equipo de moderación.', reporte);
+    try {
+      const reporte = await this.reportesRepo.crear({
+        tipoContenido: datos.tipoContenido,
+        contenidoId: datos.contenidoId,
+        normaId: Number(datos.normaId),
+        motivo: datos.motivo.trim(),
+      });
+      return exito('Gracias. Tu reporte llegó al equipo de moderación.', reporte);
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
   /** El autor retira su reporte mientras nadie lo revisa. */
-  retirarReporte(reporteId: number): Resultado {
+  async retirarReporte(reporteId: number): Promise<Resultado> {
     const usuario = this.auth.usuarioActual();
     const reporte = this.reportesRepo.buscarPorId(reporteId);
     if (!usuario || !reporte || reporte.reportanteId !== usuario.id) {
@@ -187,12 +244,16 @@ export class ModeracionFacade {
     if (reporte.estado !== 'PENDIENTE') {
       return fallo('Solo puedes retirar un reporte mientras está pendiente.');
     }
-    this.reportesRepo.eliminar(reporteId);
-    return exito('Retiraste el reporte.');
+    try {
+      await this.reportesRepo.eliminar(reporteId);
+      return exito('Retiraste el reporte.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
   /** Solo ADMIN: corrige el motivo de una sanción. La acción ya hecha no cambia. */
-  corregirSancion(sancionId: number, motivo: string): Resultado {
+  async corregirSancion(sancionId: number, motivo: string): Promise<Resultado> {
     if (!this.auth.esAdmin()) {
       return fallo('Solo un administrador puede corregir sanciones.');
     }
@@ -200,116 +261,139 @@ export class ModeracionFacade {
     if (texto.length < LIMITES.motivo.min || texto.length > LIMITES.motivo.max) {
       return fallo(`El motivo debe tener entre ${LIMITES.motivo.min} y ${LIMITES.motivo.max} caracteres.`);
     }
-    if (!this.sancionesRepo.actualizar(sancionId, { motivo: texto })) {
+    const sancion = this.sancionesRepo.buscarPorId(sancionId);
+    if (!sancion) {
       return fallo('La sanción no existe.');
     }
-    return exito('Corregiste el motivo de la sanción.');
+    try {
+      await this.sancionesRepo.actualizar(sancionId, texto, sancion.normaId);
+      return exito('Corregiste el motivo de la sanción.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
   /** Solo ADMIN: borra un registro del historial. No deshace el baneo ni la restauración. */
-  eliminarSancion(sancionId: number): Resultado {
+  async eliminarSancion(sancionId: number): Promise<Resultado> {
     if (!this.auth.esAdmin()) {
       return fallo('Solo un administrador puede borrar sanciones del historial.');
     }
-    if (!this.sancionesRepo.eliminar(sancionId)) {
+    if (!this.sancionesRepo.buscarPorId(sancionId)) {
       return fallo('La sanción no existe.');
     }
-    return exito('La sanción salió del historial. El contenido queda como estaba.');
+    try {
+      await this.sancionesRepo.eliminar(sancionId);
+      return exito('La sanción salió del historial. El contenido queda como estaba.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  /** Banea el contenido reportado y marca como resueltos todos sus reportes pendientes. */
-  sancionarReporte(reporteId: number, datos: DatosSancion): Resultado {
+  /** Banea el contenido reportado; ms-moderacion marca como resueltos todos sus reportes pendientes. */
+  async sancionarReporte(reporteId: number, datos: DatosSancion): Promise<Resultado> {
     const reporte = this.reportesRepo.buscarPorId(reporteId);
     if (!reporte || reporte.estado !== 'PENDIENTE') {
       return fallo('El reporte ya fue atendido.');
     }
-    const resultado = this.banear(reporte.tipoContenido, reporte.contenidoId, datos);
+    const resultado = await this.banear(reporte.tipoContenido, reporte.contenidoId, datos, reporteId);
     if (!resultado.ok) {
       return resultado;
     }
     return exito('Reporte resuelto: el contenido quedó baneado.');
   }
 
-  descartarReporte(reporteId: number, resolucion: string): Resultado {
-    const moderador = this.auth.usuarioActual();
+  async descartarReporte(reporteId: number, resolucion: string): Promise<Resultado> {
     const reporte = this.reportesRepo.buscarPorId(reporteId);
-    if (!moderador || !this.auth.esModerador()) {
+    if (!this.auth.esModerador()) {
       return fallo('Solo el equipo de moderación puede atender reportes.');
     }
     if (!reporte || reporte.estado !== 'PENDIENTE') {
       return fallo('El reporte ya fue atendido.');
     }
-    this.reportesRepo.actualizar(reporteId, {
-      estado: 'DESCARTADO',
-      fechaResolucion: new Date().toISOString(),
-      resueltoPor: moderador.nombreUsuario,
-      resolucion: resolucion.trim() || 'El contenido no infringe las normas.',
-    });
-    return exito('Reporte descartado. El contenido sigue publicado.');
+    try {
+      await this.reportesRepo.resolver(
+        reporteId,
+        'DESCARTADO',
+        resolucion.trim() || 'El contenido no infringe las normas.',
+      );
+      return exito('Reporte descartado. El contenido sigue publicado.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  banear(tipo: TipoContenido, contenidoId: number, datos: DatosSancion): Resultado {
-    const moderador = this.auth.usuarioActual();
-    if (!moderador || !this.auth.esModerador()) {
+  /**
+   * Registra la sanción BANEAR en ms-moderacion. Ese microservicio llama a
+   * ms-foro para banear el contenido y cierra los reportes pendientes; aquí
+   * solo se reflejan esos cambios en las cachés.
+   */
+  async banear(
+    tipo: TipoContenido,
+    contenidoId: number,
+    datos: DatosSancion,
+    reporteId: number | null = null,
+  ): Promise<Resultado> {
+    if (!this.auth.esModerador()) {
       return fallo('Solo el equipo de moderación puede banear contenido.');
     }
-    if (!datos.normaId || !this.normasRepo.buscarPorId(Number(datos.normaId))) {
+    if (!datos.normaId || !this.normasRepo.buscarPorId(Number(datos.normaId))?.activa) {
       return fallo('Elige la norma que se infringe.');
     }
-    if (tipo === 'TEMA') {
-      const tema = this.temasRepo.buscarPorId(contenidoId);
-      if (!tema) {
-        return fallo('El tema no existe.');
-      }
-      if (tema.estado === 'BANEADO') {
-        return fallo('El tema ya está baneado.');
-      }
-      this.temasRepo.actualizar(contenidoId, { estado: 'BANEADO' });
-    } else {
-      const comentario = this.comentariosRepo.buscarPorId(contenidoId);
-      if (!comentario) {
-        return fallo('El comentario no existe.');
-      }
-      if (comentario.baneado) {
-        return fallo('El comentario ya está baneado.');
-      }
-      this.comentariosRepo.actualizar(contenidoId, { baneado: true });
+    const error = this.validarEstado(tipo, contenidoId, true);
+    if (error) {
+      return fallo(error);
     }
-    this.registrarSancion(tipo, contenidoId, 'BANEAR', Number(datos.normaId), datos.motivo);
-    this.cerrarReportes(tipo, contenidoId, `Contenido baneado: ${datos.motivo.trim()}`);
+    try {
+      await this.sancionesRepo.registrar({
+        tipoContenido: tipo,
+        contenidoId,
+        accion: 'BANEAR',
+        normaId: Number(datos.normaId),
+        motivo: datos.motivo.trim(),
+        reporteId,
+      });
+    } catch (e) {
+      return fallo(mensajeDeError(e));
+    }
+    this.reflejarBaneo(tipo, contenidoId, true);
+    await this.recargarReportes();
     return exito(tipo === 'TEMA' ? 'El tema quedó baneado.' : 'El comentario quedó baneado.');
   }
 
-  restaurar(tipo: TipoContenido, contenidoId: number, motivo: string): Resultado {
-    const moderador = this.auth.usuarioActual();
-    if (!moderador || !this.auth.esModerador()) {
+  async restaurar(tipo: TipoContenido, contenidoId: number, motivo: string): Promise<Resultado> {
+    if (!this.auth.esModerador()) {
       return fallo('Solo el equipo de moderación puede restaurar contenido.');
     }
-    if (tipo === 'TEMA') {
-      const tema = this.temasRepo.buscarPorId(contenidoId);
-      if (!tema || tema.estado !== 'BANEADO') {
-        return fallo('El tema no está baneado.');
-      }
-      this.temasRepo.actualizar(contenidoId, { estado: 'ABIERTO' });
-    } else {
-      const comentario = this.comentariosRepo.buscarPorId(contenidoId);
-      if (!comentario || !comentario.baneado) {
-        return fallo('El comentario no está baneado.');
-      }
-      this.comentariosRepo.actualizar(contenidoId, { baneado: false });
+    const error = this.validarEstado(tipo, contenidoId, false);
+    if (error) {
+      return fallo(error);
     }
-    this.registrarSancion(tipo, contenidoId, 'RESTAURAR', null, motivo);
+    try {
+      await this.sancionesRepo.registrar({
+        tipoContenido: tipo,
+        contenidoId,
+        accion: 'RESTAURAR',
+        normaId: null,
+        motivo: motivo.trim(),
+      });
+    } catch (e) {
+      return fallo(mensajeDeError(e));
+    }
+    this.reflejarBaneo(tipo, contenidoId, false);
     return exito(tipo === 'TEMA' ? 'El tema volvió a estar visible.' : 'El comentario volvió a estar visible.');
   }
 
   describirContenido(tipo: TipoContenido, id: number): { extracto: string; temaId: number | null } {
     if (tipo === 'TEMA') {
       const tema = this.temasRepo.buscarPorId(id);
-      return { extracto: tema ? tema.titulo : 'Tema eliminado', temaId: tema ? tema.id : null };
+      if (!tema) {
+        return { extracto: this.temasRepo.cargado() ? 'Tema eliminado' : `Tema #${id}`, temaId: null };
+      }
+      return { extracto: tema.titulo, temaId: tema.id };
     }
     const comentario = this.comentariosRepo.buscarPorId(id);
     if (!comentario) {
-      return { extracto: 'Comentario eliminado', temaId: null };
+      return { extracto: this.comentariosRepo.cargado() ? 'Comentario eliminado' : `Comentario #${id}`, temaId: null };
     }
     const texto = comentario.contenido;
     return {
@@ -318,37 +402,48 @@ export class ModeracionFacade {
     };
   }
 
-  private registrarSancion(
-    tipo: TipoContenido,
-    contenidoId: number,
-    accion: Sancion['accion'],
-    normaId: number | null,
-    motivo: string,
-  ): void {
-    const moderador = this.auth.usuarioActual()!;
-    this.sancionesRepo.crear({
-      tipoContenido: tipo,
-      contenidoId,
-      accion,
-      normaId,
-      motivo: motivo.trim(),
-      moderadorId: moderador.id,
-      moderador: moderador.nombreUsuario,
-      fecha: new Date().toISOString(),
-    });
+  /** Revisa en la caché que el contenido exista y esté en el estado esperado antes de llamar al backend. */
+  private validarEstado(tipo: TipoContenido, contenidoId: number, banear: boolean): string | null {
+    if (tipo === 'TEMA') {
+      const tema = this.temasRepo.buscarPorId(contenidoId);
+      if (!tema) {
+        return 'El tema no existe.';
+      }
+      if (banear && tema.estado === 'BANEADO') {
+        return 'El tema ya está baneado.';
+      }
+      if (!banear && tema.estado !== 'BANEADO') {
+        return 'El tema no está baneado.';
+      }
+      return null;
+    }
+    const comentario = this.comentariosRepo.buscarPorId(contenidoId);
+    if (!comentario) {
+      return 'El comentario no existe.';
+    }
+    if (banear && comentario.baneado) {
+      return 'El comentario ya está baneado.';
+    }
+    if (!banear && !comentario.baneado) {
+      return 'El comentario no está baneado.';
+    }
+    return null;
   }
 
-  private cerrarReportes(tipo: TipoContenido, contenidoId: number, resolucion: string): void {
-    const moderador = this.auth.usuarioActual()!;
-    for (const r of this.reportesRepo.deContenido(tipo, contenidoId)) {
-      if (r.estado === 'PENDIENTE') {
-        this.reportesRepo.actualizar(r.id, {
-          estado: 'RESUELTO',
-          fechaResolucion: new Date().toISOString(),
-          resueltoPor: moderador.nombreUsuario,
-          resolucion,
-        });
-      }
+  private reflejarBaneo(tipo: TipoContenido, contenidoId: number, baneado: boolean): void {
+    if (tipo === 'TEMA') {
+      this.temasRepo.marcarEstado(contenidoId, baneado ? 'BANEADO' : 'ABIERTO');
+    } else {
+      this.comentariosRepo.marcarBaneo(contenidoId, baneado);
+    }
+  }
+
+  /** ms-moderacion cerró los reportes pendientes del contenido baneado: se piden de nuevo. */
+  private async recargarReportes(): Promise<void> {
+    try {
+      await this.reportesRepo.cargar(true);
+    } catch {
+      // La lista se corrige en la próxima recarga; el baneo ya quedó registrado.
     }
   }
 

@@ -17,8 +17,7 @@
     <div class="row g-4">
       <aside class="col-12 col-md-5 col-lg-4">
         <div class="panel mb-3">
-          <h2 class="h6 text-uppercase texto-suave">Sobre mí</h2>
-          <p class="mb-3">{{ u.bio || 'Todavía no escribes una presentación. Puedes agregarla en Modificar perfil.' }}</p>
+          <h2 class="h6 text-uppercase texto-suave">Datos de la cuenta</h2>
           <dl class="datos-perfil mb-0">
             <dt>Correo</dt><dd>{{ u.correo }}</dd>
             <dt>Rol</dt><dd>{{ etiquetaRol[u.rol] }}</dd>
@@ -69,7 +68,12 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" (click)="confirmandoEliminacion.set(false)">Cancelar</button>
-          <button type="submit" class="btn btn-danger" [disabled]="passwordEliminar.invalid && enviado()">Eliminar definitivamente</button>
+          <button type="submit" class="btn btn-danger" [disabled]="(passwordEliminar.invalid && enviado()) || enviando()" [attr.aria-busy]="enviando()">
+            @if (enviando()) {
+              <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            }
+            Eliminar definitivamente
+          </button>
         </div>
       </form>
     </app-modal>

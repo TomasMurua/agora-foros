@@ -1,8 +1,10 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { AdminFacade, ICONOS_CATEGORIA } from '../../../core/facades/admin.facade';
+import { AdminFacade, iconoDeCategoria } from '../../../core/facades/admin.facade';
 import { ForoFacade } from '../../../core/facades/foro.facade';
 import { Categoria } from '../../../core/models/foro.model';
+import { Resultado } from '../../../core/models/resultado.model';
 import { ConfirmacionService } from '../../../core/services/confirmacion.service';
 import { NotificacionService } from '../../../core/services/notificacion.service';
 import { LIMITES, sinSoloEspacios, valorUnico } from '../../../core/validators/agora.validators';
@@ -23,10 +25,11 @@ export class AdminCategorias {
   private readonly confirmacion = inject(ConfirmacionService);
   private readonly notificaciones = inject(NotificacionService);
 
-  protected readonly iconos = ICONOS_CATEGORIA;
   protected readonly limites = LIMITES;
   protected readonly editandoId = signal<number | null>(null);
   protected readonly enviado = signal(false);
+  /** true mientras se guarda o elimina; evita enviar dos veces el formulario. */
+  protected readonly procesando = signal(false);
 
   protected readonly form = new FormGroup({
     nombre: new FormControl('', {
@@ -43,8 +46,14 @@ export class AdminCategorias {
       nonNullable: true,
       validators: [Validators.maxLength(LIMITES.descripcion.max)],
     }),
-    icono: new FormControl('chat-square-text', { nonNullable: true, validators: [Validators.required] }),
   });
+
+  private readonly nombre = toSignal(this.form.controls.nombre.valueChanges, {
+    initialValue: this.form.controls.nombre.value,
+  });
+
+  /** Ícono que tendrá la categoría: se calcula del nombre mientras se escribe. */
+  protected readonly iconoVistaPrevia = computed(() => iconoDeCategoria(this.nombre()));
 
   protected invalido(campo: keyof typeof this.form.controls): boolean {
     const c = this.form.controls[campo];
@@ -54,7 +63,7 @@ export class AdminCategorias {
   protected editar(categoria: Categoria): void {
     this.editandoId.set(categoria.id);
     this.enviado.set(false);
-    this.form.reset({ nombre: categoria.nombre, descripcion: categoria.descripcion, icono: categoria.icono });
+    this.form.reset({ nombre: categoria.nombre, descripcion: categoria.descripcion });
   }
 
   protected cancelar(): void {
@@ -63,7 +72,7 @@ export class AdminCategorias {
     this.form.reset();
   }
 
-  protected guardar(): void {
+  protected async guardar(): Promise<void> {
     this.enviado.set(true);
     this.form.markAllAsTouched();
     if (this.form.invalid) {
@@ -71,8 +80,10 @@ export class AdminCategorias {
     }
     const id = this.editandoId();
     const datos = this.form.getRawValue();
-    const resultado = id ? this.admin.editarCategoria(id, datos) : this.admin.crearCategoria(datos);
-    if (this.notificaciones.resultado(resultado)) {
+    const ok = await this.ejecutar(() =>
+      id ? this.admin.editarCategoria(id, datos) : this.admin.crearCategoria(datos),
+    );
+    if (ok) {
       this.cancelar();
     }
   }
@@ -89,11 +100,23 @@ export class AdminCategorias {
       textoConfirmar: 'Eliminar',
       peligro: true,
     });
-    if (ok) {
-      this.notificaciones.resultado(this.admin.eliminarCategoria(categoria.id));
+    if (ok && (await this.ejecutar(() => this.admin.eliminarCategoria(categoria.id)))) {
       if (this.editandoId() === categoria.id) {
         this.cancelar();
       }
+    }
+  }
+
+  /** Corre una operación de la fachada, muestra su mensaje y bloquea los botones mientras espera. */
+  private async ejecutar(operacion: () => Promise<Resultado<unknown>>): Promise<boolean> {
+    if (this.procesando()) {
+      return false;
+    }
+    this.procesando.set(true);
+    try {
+      return this.notificaciones.resultado(await operacion());
+    } finally {
+      this.procesando.set(false);
     }
   }
 }

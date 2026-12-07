@@ -3,6 +3,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { AdminFacade } from '../../../core/facades/admin.facade';
 import { ModeracionFacade } from '../../../core/facades/moderacion.facade';
 import { GRAVEDADES, Gravedad, Norma } from '../../../core/models/moderacion.model';
+import { Resultado } from '../../../core/models/resultado.model';
 import { ConfirmacionService } from '../../../core/services/confirmacion.service';
 import { NotificacionService } from '../../../core/services/notificacion.service';
 import { LIMITES, sinSoloEspacios, valorUnico } from '../../../core/validators/agora.validators';
@@ -26,6 +27,8 @@ export class AdminNormas {
   protected readonly limites = LIMITES;
   protected readonly editandoId = signal<number | null>(null);
   protected readonly enviado = signal(false);
+  /** true mientras se guarda, activa, desactiva o elimina; evita enviar dos veces la misma acción. */
+  protected readonly procesando = signal(false);
 
   protected readonly form = new FormGroup({
     titulo: new FormControl('', {
@@ -67,7 +70,7 @@ export class AdminNormas {
     this.form.reset();
   }
 
-  protected guardar(): void {
+  protected async guardar(): Promise<void> {
     this.enviado.set(true);
     this.form.markAllAsTouched();
     if (this.form.invalid) {
@@ -75,16 +78,21 @@ export class AdminNormas {
     }
     const id = this.editandoId();
     const datos = this.form.getRawValue();
-    const resultado = id ? this.admin.editarNorma(id, datos) : this.admin.crearNorma(datos);
-    if (this.notificaciones.resultado(resultado)) {
+    const ok = await this.ejecutar(() => (id ? this.admin.editarNorma(id, datos) : this.admin.crearNorma(datos)));
+    if (ok) {
       this.cancelar();
     }
+  }
+
+  /** Una norma inactiva sigue en el historial, pero no se puede citar en reportes ni baneos nuevos. */
+  protected async alternar(norma: Norma): Promise<void> {
+    await this.ejecutar(() => this.admin.alternarNorma(norma.id));
   }
 
   protected async eliminar(norma: Norma): Promise<void> {
     const usos = this.admin.usosDeNorma(norma.id);
     if (usos > 0) {
-      this.notificaciones.error(`La norma ${norma.codigo} aparece en ${usos === 1 ? 'un reporte o sanción' : `${usos} reportes o sanciones`} y no se puede eliminar. Desactívala en su lugar.`);
+      await this.sugerirDesactivar(norma, usos);
       return;
     }
     const ok = await this.confirmacion.confirmar({
@@ -93,11 +101,40 @@ export class AdminNormas {
       textoConfirmar: 'Eliminar',
       peligro: true,
     });
-    if (ok) {
-      this.notificaciones.resultado(this.admin.eliminarNorma(norma.id));
+    if (ok && (await this.ejecutar(() => this.admin.eliminarNorma(norma.id)))) {
       if (this.editandoId() === norma.id) {
         this.cancelar();
       }
+    }
+  }
+
+  /** Una norma citada no se borra (el historial la necesita): se ofrece desactivarla. */
+  private async sugerirDesactivar(norma: Norma, usos: number): Promise<void> {
+    const citas = usos === 1 ? 'un reporte o sanción' : `${usos} reportes o sanciones`;
+    if (!norma.activa) {
+      this.notificaciones.info(`${norma.codigo} ya está desactivada. Se conserva porque la citan ${citas}.`);
+      return;
+    }
+    const ok = await this.confirmacion.confirmar({
+      titulo: 'No se puede eliminar',
+      mensaje: `${norma.codigo} aparece en ${citas}, así que se conserva para el historial. Puedes desactivarla: seguirá en los registros, pero nadie podrá citarla en reportes ni baneos nuevos.`,
+      textoConfirmar: 'Desactivar norma',
+    });
+    if (ok) {
+      await this.alternar(norma);
+    }
+  }
+
+  /** Corre una operación de la fachada, muestra su mensaje y bloquea los botones mientras espera. */
+  private async ejecutar(operacion: () => Promise<Resultado<unknown>>): Promise<boolean> {
+    if (this.procesando()) {
+      return false;
+    }
+    this.procesando.set(true);
+    try {
+      return this.notificaciones.resultado(await operacion());
+    } finally {
+      this.procesando.set(false);
     }
   }
 }
