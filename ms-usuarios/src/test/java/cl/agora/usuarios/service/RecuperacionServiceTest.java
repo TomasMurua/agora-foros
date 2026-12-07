@@ -78,6 +78,55 @@ class RecuperacionServiceTest {
         RecuperacionResponse r = service.solicitar(new RecuperacionSolicitudRequest("nadie@agora.cl"));
         assertThat(r.codigo()).isNull();
         assertThat(r.mensaje()).startsWith("Si el correo está registrado");
+        // Misma forma que con una cuenta real: también trae el vencimiento
+        assertThat(r.expiraEn()).isEqualTo(Instant.parse("2026-12-07T15:10:00Z"));
+    }
+
+    @Test
+    void pedirCodigosNuevosNoReiniciaLosFallos() {
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        String primero = service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo();
+        fallar(3, primero);
+        String segundo = service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo();
+        fallar(2, segundo);
+
+        // Van 5 fallos en la hora: ni el código correcto sirve, ni se puede pedir otro
+        assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, segundo)))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThatThrownBy(() -> service.solicitar(new RecuperacionSolicitudRequest(CORREO)))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        // Pasada la hora, el correo vuelve a poder pedir un código
+        reloj.avanzar(Duration.ofMinutes(61));
+        assertThat(service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo()).matches("\\d{6}");
+    }
+
+    @Test
+    void soloSePuedenPedirCincoCodigosPorHoraAunqueElCorreoNoExista() {
+        when(usuarioRepository.findByCorreoIgnoreCase("nadie@agora.cl")).thenReturn(Optional.empty());
+        for (int i = 0; i < 5; i++) {
+            service.solicitar(new RecuperacionSolicitudRequest("nadie@agora.cl"));
+        }
+        assertThatThrownBy(() -> service.solicitar(new RecuperacionSolicitudRequest("nadie@agora.cl")))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    @Test
+    void verificarSinHaberPedidoCodigoResponde400() {
+        assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest("otro@agora.cl", "123456")))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("No hay un código vigente");
+    }
+
+    private void fallar(int veces, String correcto) {
+        String malo = correcto.equals("000000") ? "111111" : "000000";
+        for (int i = 0; i < veces; i++) {
+            assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, malo)))
+                    .isInstanceOf(ApiException.class);
+        }
     }
 
     @Test
@@ -109,7 +158,7 @@ class RecuperacionServiceTest {
         assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, malo)))
                 .hasMessageContaining("Te queda 1 intento");
         assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, malo)))
-                .hasMessageContaining("Superaste los 3 intentos");
+                .hasMessageContaining("Superaste los intentos permitidos");
         assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, codigo)))
                 .hasMessageContaining("No hay un código vigente");
     }
