@@ -108,6 +108,16 @@ describe('authInterceptor', () => {
       expect(sessionStorage.getItem('agora.sesion')).toBeNull();
     });
 
+    it('un 401 que llega después de un login nuevo no cierra la sesión nueva', async () => {
+      const respuesta = pedir('/api/usuarios/me');
+      const req = http.expectOne('/api/usuarios/me');
+      iniciarSesionComo('matias');
+      fallar(req, 401, 'Token vencido');
+
+      await expectAsync(respuesta).toBeRejectedWith(jasmine.objectContaining({ status: 401 }));
+      expect(sesion.token()).toBe('token-matias.soto');
+    });
+
     it('un 401 del login (contraseña incorrecta) no cierra la sesión', async () => {
       const respuesta = firstValueFrom(cliente.post('/api/auth/login', {}));
       fallar(http.expectOne('/api/auth/login'), 401, 'Credenciales inválidas');

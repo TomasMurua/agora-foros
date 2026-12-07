@@ -86,6 +86,17 @@ describe('ForoFacade', () => {
       expect(foro.comentariosDeTema(1)).toEqual([]);
     });
 
+    it('con vaciarComentarios=false conserva los comentarios (botón Reintentar)', async () => {
+      await sembrar();
+      await sembrarComentarios(1, [comentarioDto(1, 1)]);
+
+      const promesa = foro.recargar(false);
+      (await siguiente('GET', '/api/categorias')).flush(hal('categorias', CATEGORIAS_DTO()));
+      (await siguiente('GET', '/api/temas')).flush(hal('temas', TEMAS_DTO()));
+      expect((await promesa).ok).toBeTrue();
+      expect(foro.comentariosDeTema(1).length).toBe(1);
+    });
+
     it('devuelve el error si falla alguna de las dos listas y lo deja en errorCarga', async () => {
       expect(foro.errorCarga()).toBeNull();
       const promesa = foro.recargar();

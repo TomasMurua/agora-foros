@@ -21,7 +21,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const conToken = req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
   return next(conToken).pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401) {
+      // Solo si la sesión sigue siendo la del token rechazado: un 401 que llega tarde no cierra un login nuevo.
+      if (error instanceof HttpErrorResponse && error.status === 401 && sesion.token() === token) {
         sesion.cerrar();
       }
       return throwError(() => error);

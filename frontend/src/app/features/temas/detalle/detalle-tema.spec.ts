@@ -565,7 +565,7 @@ describe('DetalleTema', () => {
       expect(notificaciones.avisos()[0].mensaje).toBe('Reporte enviado.');
     });
 
-    it('si el reporte llega sin norma envía la norma 0 para que el backend lo rechace', async () => {
+    it('si el reporte llega sin norma pasa la norma 0 para que la fachada lo rechace', async () => {
       usuario.set(CAMILA);
       await crear(1);
       items()[0].reportar.emit();

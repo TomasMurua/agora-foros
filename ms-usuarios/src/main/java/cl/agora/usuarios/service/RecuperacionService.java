@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,8 +34,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * Límites contra fuerza bruta, por correo y dentro de una ventana de una hora: 5 códigos pedidos y
  * 5 intentos fallidos en total (pedir un código nuevo no reinicia los fallos). Cada código vence a
- * los 10 minutos y se anula al tercer error. Los límites se aplican igual a correos sin cuenta, y la
- * respuesta tiene siempre la misma forma, para no revelar qué correos están registrados.
+ * los 10 minutos y se anula al tercer error.
+ *
+ * Un correo sin cuenta recibe un código señuelo que nadie conoce: pasa por los mismos límites y los
+ * mismos mensajes que uno real, así que ni pedir ni verificar un código revelan qué correos están
+ * registrados. (El registro de usuarios sí lo revela, porque responde 409 si el correo ya existe.)
  *
  * Los códigos viven en memoria: se pierden si el servicio se reinicia y no se comparten entre
  * réplicas. El proyecto no tiene servidor de correo; con app.recuperacion.mostrar-codigo=true el
@@ -53,6 +57,8 @@ public class RecuperacionService {
             "Si el correo está registrado, enviamos un código de 6 dígitos que vence en %d minutos";
     static final String MENSAJE_LIMITE =
             "Hubo demasiados intentos con este correo. Espera una hora antes de volver a intentarlo";
+    /** Tope de correos en memoria, para que un script con correos al azar no la llene. */
+    static final int MAX_CORREOS = 10_000;
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
@@ -90,26 +96,34 @@ public class RecuperacionService {
         String correo = normalizar(req.correo());
         Instant ahora = Instant.now(reloj);
         Instant expira = ahora.plus(minutosVigencia, ChronoUnit.MINUTES);
-        String mensaje = MENSAJE_SOLICITUD.formatted(minutosVigencia);
-        limpiarVencidos(ahora);
-
-        Registro registro = registros.computeIfAbsent(correo, c -> new Registro());
         String codigo = "%06d".formatted(azar.nextInt(1_000_000));
         Optional<Usuario> usuario = usuarioRepository.findByCorreoIgnoreCase(correo)
                 .filter(u -> Boolean.TRUE.equals(u.getActivo()));
-        synchronized (registro) {
+        Long usuarioId = usuario.map(Usuario::getId).orElse(null);
+        if (!registros.containsKey(correo) && registros.size() >= MAX_CORREOS) {
+            limpiar();
+            if (registros.size() >= MAX_CORREOS) {
+                throw ApiException.demasiadasSolicitudes("Hay demasiadas solicitudes de recuperación. Intenta más tarde");
+            }
+        }
+
+        // compute bloquea la entrada del correo: la limpieza no puede sacarla a medio actualizar.
+        registros.compute(correo, (c, actual) -> {
+            Registro registro = actual == null ? new Registro() : actual;
             registro.descartarAntiguos(ahora);
             if (registro.pedidos.size() >= CODIGOS_POR_VENTANA || registro.fallos >= FALLOS_POR_VENTANA) {
                 log.warn("Recuperación bloqueada por exceso de intentos para un correo");
                 throw ApiException.demasiadasSolicitudes(MENSAJE_LIMITE);
             }
             registro.pedidos.addLast(ahora);
-            if (usuario.isEmpty()) {
-                registro.codigo = null;
-                log.info("Recuperación pedida para un correo sin cuenta activa");
-                return new RecuperacionResponse(mensaje, null, expira);
-            }
-            registro.codigo = new Codigo(usuario.get().getId(), codigo, expira);
+            // Sin cuenta activa queda un código señuelo (usuarioId null) que nunca sirve.
+            registro.codigo = new Codigo(usuarioId, codigo, expira);
+            return registro;
+        });
+        String mensaje = MENSAJE_SOLICITUD.formatted(minutosVigencia);
+        if (usuario.isEmpty()) {
+            log.info("Recuperación pedida para un correo sin cuenta activa");
+            return new RecuperacionResponse(mensaje, null, expira);
         }
         log.info("Código de recuperación generado para el usuario {}", usuario.get().getNombreUsuario());
         return new RecuperacionResponse(mensaje, mostrarCodigo ? codigo : null, expira);
@@ -140,60 +154,71 @@ public class RecuperacionService {
         return new MensajeResponse("Tu contraseña cambió. Ya puedes iniciar sesión");
     }
 
-    /** Compara el código y cuenta el error de forma atómica, con el registro del correo bloqueado. */
+    /**
+     * Compara el código y cuenta el error de forma atómica: computeIfPresent bloquea la entrada del
+     * correo mientras tanto. Lo que cambia en el registro antes de una excepción queda guardado.
+     */
     private Codigo validarCodigo(String correo, String intento) {
-        Registro registro = registros.get(correo);
-        if (registro == null) {
+        Instant ahora = Instant.now(reloj);
+        Codigo[] valido = new Codigo[1];
+        registros.computeIfPresent(correo, (c, registro) -> {
+            valido[0] = revisar(registro, intento, ahora);
+            return registro;
+        });
+        if (valido[0] == null) {
             throw sinCodigo();
         }
-        Instant ahora = Instant.now(reloj);
-        synchronized (registro) {
-            registro.descartarAntiguos(ahora);
-            if (registro.fallos >= FALLOS_POR_VENTANA) {
-                registro.codigo = null;
-                throw ApiException.demasiadasSolicitudes(MENSAJE_LIMITE);
-            }
-            Codigo codigo = registro.codigo;
-            if (codigo == null) {
-                throw sinCodigo();
-            }
-            if (ahora.isAfter(codigo.expira())) {
-                registro.codigo = null;
-                throw ApiException.solicitudInvalida("El código venció. Solicita uno nuevo");
-            }
-            if (!iguales(codigo.valor(), intento)) {
-                registro.fallar(ahora);
-                codigo.intentos++;
-                if (codigo.intentos >= INTENTOS_POR_CODIGO || registro.fallos >= FALLOS_POR_VENTANA) {
-                    registro.codigo = null;
-                    throw ApiException.solicitudInvalida("Superaste los intentos permitidos. Solicita un código nuevo");
-                }
-                int quedan = INTENTOS_POR_CODIGO - codigo.intentos;
-                throw ApiException.solicitudInvalida("El código no es correcto. "
-                        + (quedan == 1 ? "Te queda 1 intento" : "Te quedan " + quedan + " intentos"));
-            }
-            return codigo;
+        return valido[0];
+    }
+
+    private static Codigo revisar(Registro registro, String intento, Instant ahora) {
+        registro.descartarAntiguos(ahora);
+        if (registro.fallos >= FALLOS_POR_VENTANA) {
+            registro.codigo = null;
+            throw ApiException.demasiadasSolicitudes(MENSAJE_LIMITE);
         }
+        Codigo codigo = registro.codigo;
+        if (codigo == null) {
+            throw sinCodigo();
+        }
+        if (ahora.isAfter(codigo.expira())) {
+            registro.codigo = null;
+            throw ApiException.solicitudInvalida("El código venció. Solicita uno nuevo");
+        }
+        // El señuelo de un correo sin cuenta falla igual que un código equivocado.
+        boolean correcto = iguales(codigo.valor(), intento) && codigo.usuarioId() != null;
+        if (!correcto) {
+            registro.fallar(ahora);
+            codigo.intentos++;
+            if (codigo.intentos >= INTENTOS_POR_CODIGO || registro.fallos >= FALLOS_POR_VENTANA) {
+                registro.codigo = null;
+                throw ApiException.solicitudInvalida("Superaste los intentos permitidos. Solicita un código nuevo");
+            }
+            int quedan = INTENTOS_POR_CODIGO - codigo.intentos;
+            throw ApiException.solicitudInvalida("El código no es correcto. "
+                    + (quedan == 1 ? "Te queda 1 intento" : "Te quedan " + quedan + " intentos"));
+        }
+        return codigo;
     }
 
     private void anular(String correo) {
-        Registro registro = registros.get(correo);
-        if (registro != null) {
-            synchronized (registro) {
-                registro.codigo = null;
-            }
+        registros.computeIfPresent(correo, (c, registro) -> {
+            registro.codigo = null;
+            return registro;
+        });
+    }
+
+    /** Cada 10 minutos saca de memoria los correos sin código vigente ni actividad en la última hora. */
+    @Scheduled(fixedDelay = 600_000)
+    void limpiar() {
+        Instant ahora = Instant.now(reloj);
+        for (String correo : registros.keySet()) {
+            registros.computeIfPresent(correo, (c, r) -> r.inactivo(ahora) ? null : r);
         }
     }
 
-    /** Saca de memoria los correos sin código vigente ni actividad en la última hora. */
-    private void limpiarVencidos(Instant ahora) {
-        registros.entrySet().removeIf(e -> {
-            Registro r = e.getValue();
-            synchronized (r) {
-                r.descartarAntiguos(ahora);
-                return r.pedidos.isEmpty() && r.fallos == 0 && (r.codigo == null || ahora.isAfter(r.codigo.expira()));
-            }
-        });
+    int correosEnMemoria() {
+        return registros.size();
     }
 
     private static ApiException sinCodigo() {
@@ -255,6 +280,11 @@ public class RecuperacionService {
                 inicioFallos = null;
                 fallos = 0;
             }
+        }
+
+        boolean inactivo(Instant ahora) {
+            descartarAntiguos(ahora);
+            return pedidos.isEmpty() && fallos == 0 && (codigo == null || ahora.isAfter(codigo.expira()));
         }
 
         void fallar(Instant ahora) {

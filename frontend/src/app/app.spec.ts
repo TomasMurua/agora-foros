@@ -98,15 +98,26 @@ describe('App', () => {
     expect(moderacion.recargar).toHaveBeenCalledTimes(4);
   });
 
-  it('si cambia la cuenta pero el rol es el mismo no vuelve a pedir los datos', async () => {
+  it('si cambia la cuenta vuelve a pedir los datos aunque el rol sea el mismo', async () => {
     usuario.set(camila);
     await crear();
 
     usuario.set(matias);
     await estabilizar();
 
+    expect(foro.recargar).toHaveBeenCalledTimes(2);
+    expect(moderacion.recargar).toHaveBeenCalledTimes(2);
+    expect(foro.recargar).toHaveBeenCalledWith(true);
+  });
+
+  it('editar el perfil de la misma cuenta no vuelve a pedir los datos', async () => {
+    usuario.set(camila);
+    await crear();
+
+    usuario.set({ ...camila, nombreCompleto: 'Camila Díaz Rojas' });
+    await estabilizar();
+
     expect(foro.recargar).toHaveBeenCalledTimes(1);
-    expect(moderacion.recargar).toHaveBeenCalledTimes(1);
   });
 
   it('si falla la carga del foro avisa con el mensaje del backend', async () => {
@@ -147,6 +158,7 @@ describe('App', () => {
     });
     reintentar.click();
     await estabilizar();
+    expect(foro.recargar).toHaveBeenCalledWith(false);
 
     expect(foro.recargar).toHaveBeenCalledTimes(2);
     expect(moderacion.recargar).toHaveBeenCalledTimes(2);
