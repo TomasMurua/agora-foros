@@ -158,8 +158,8 @@ protegen las rutas, y las fachadas vuelven a revisar el permiso antes de ejecuta
 
 Recuperar contraseña pide el correo, después el código de seis dígitos y al final la nueva contraseña.
 `ms-usuarios` guarda el código en memoria por 10 minutos, acepta 3 intentos por código y, por correo, 5 códigos y
-5 fallos por hora. Responde lo mismo exista o no la cuenta, para que no sirva para averiguar qué correos están
-registrados. No hay servidor de correo, así que en `docker-compose.yml` la variable `RECUPERACION_MOSTRAR_CODIGO=true`
+5 fallos por hora. Un correo sin cuenta recibe un código señuelo que nadie conoce, así que pedir y verificar responden
+lo mismo exista o no la cuenta, y la recuperación no sirve para averiguar qué correos están registrados. No hay servidor de correo, así que en `docker-compose.yml` la variable `RECUPERACION_MOSTRAR_CODIGO=true`
 hace que la respuesta traiga el código y la página lo muestre. Con eso cualquiera que sepa un correo podría cambiar
 esa contraseña, así que es solo para la demo local y el compose de `deploy/` no la activa. Como no hay pagos en el
 caso, no hay ninguna pantalla de pago.
@@ -344,7 +344,7 @@ npm test                   # abre Chrome y vuelve a correr las pruebas al guarda
 npm run test:cobertura     # una vez, en Chrome sin ventana, con informe de cobertura
 ```
 
-Hay 866 pruebas en 60 archivos `*.spec.ts`, cada uno junto a la clase que prueba. Las de repositorios y fachadas usan
+Hay 870 pruebas en 60 archivos `*.spec.ts`, cada uno junto a la clase que prueba. Las de repositorios y fachadas usan
 `HttpTestingController`, que responde lo mismo que respondería cada microservicio (listas HAL, errores 400, 401, 404
 y 409), y revisan qué ruta, método y cuerpo se mandó. Las de componentes cambian las fachadas por dobles con signals y
 revisan lo que se ve: el spinner mientras carga, los mensajes de los formularios, los botones deshabilitados mientras

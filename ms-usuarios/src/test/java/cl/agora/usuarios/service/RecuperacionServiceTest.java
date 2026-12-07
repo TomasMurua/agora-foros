@@ -115,6 +115,36 @@ class RecuperacionServiceTest {
     }
 
     @Test
+    void verificarConUnCorreoSinCuentaRespondeIgualQueConUnaCuentaReal() {
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        when(usuarioRepository.findByCorreoIgnoreCase("nadie@agora.cl")).thenReturn(Optional.empty());
+        String real = service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo();
+        service.solicitar(new RecuperacionSolicitudRequest("nadie@agora.cl"));
+        String malo = real.equals("000000") ? "111111" : "000000";
+
+        assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, malo)))
+                .hasMessage("El código no es correcto. Te quedan 2 intentos");
+        assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest("nadie@agora.cl", malo)))
+                .hasMessage("El código no es correcto. Te quedan 2 intentos");
+    }
+
+    @Test
+    void laLimpiezaSacaDeMemoriaLosCorreosSinActividadEnLaUltimaHora() {
+        when(usuarioRepository.findByCorreoIgnoreCase("nadie@agora.cl")).thenReturn(Optional.empty());
+        service.solicitar(new RecuperacionSolicitudRequest("nadie@agora.cl"));
+
+        reloj.avanzar(Duration.ofMinutes(30));
+        service.limpiar();
+        assertThat(service.correosEnMemoria()).isEqualTo(1);
+
+        reloj.avanzar(Duration.ofMinutes(31));
+        service.limpiar();
+        assertThat(service.correosEnMemoria()).isZero();
+        assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest("nadie@agora.cl", "123456")))
+                .hasMessageContaining("No hay un código vigente");
+    }
+
+    @Test
     void verificarSinHaberPedidoCodigoResponde400() {
         assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest("otro@agora.cl", "123456")))
                 .isInstanceOf(ApiException.class)

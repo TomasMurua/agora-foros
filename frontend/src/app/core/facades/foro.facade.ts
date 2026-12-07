@@ -99,11 +99,14 @@ export class ForoFacade {
 
   /**
    * Pide de nuevo categorías y temas. Se llama al abrir la aplicación y cada
-   * vez que cambia el rol de la sesión, porque ms-foro responde distinto según
-   * quién consulta (los temas baneados solo llegan a MODERADOR y ADMIN).
+   * vez que cambia la sesión, porque ms-foro responde distinto según quién
+   * consulta (los temas baneados solo llegan a MODERADOR y ADMIN). Con
+   * vaciarComentarios=false (botón Reintentar) conserva los comentarios ya cargados.
    */
-  async recargar(): Promise<Resultado> {
-    this.comentariosRepo.vaciar();
+  async recargar(vaciarComentarios = true): Promise<Resultado> {
+    if (vaciarComentarios) {
+      this.comentariosRepo.vaciar();
+    }
     this._errorCarga.set(null);
     try {
       await Promise.all([this.categoriasRepo.cargar(), this.temasRepo.cargar()]);

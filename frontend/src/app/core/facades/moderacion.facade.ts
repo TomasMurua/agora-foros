@@ -1,21 +1,10 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { mensajeDeError } from '../api/api';
-import {
-  DatosReporte,
-  DatosSancion,
-  Norma,
-  Reporte,
-  Sancion,
-  TipoContenido,
-} from '../models/moderacion.model';
+import { DatosReporte, DatosSancion, Norma, Reporte, Sancion, TipoContenido } from '../models/moderacion.model';
 import { Comentario, Tema } from '../models/foro.model';
 import { Resultado, exito, fallo } from '../models/resultado.model';
 import { ComentarioRepository, TemaRepository } from '../repositories/foro.repository';
-import {
-  NormaRepository,
-  ReporteRepository,
-  SancionRepository,
-} from '../repositories/moderacion.repository';
+import { NormaRepository, ReporteRepository, SancionRepository } from '../repositories/moderacion.repository';
 import { UsuarioRepository } from '../repositories/usuario.repository';
 import { AuthFacade } from './auth.facade';
 import { LIMITES } from '../validators/agora.validators';
@@ -83,9 +72,7 @@ export class ModeracionFacade {
       .map((r) => this.detallar(r)),
   );
 
-  readonly cantidadPendientes = computed(() =>
-    this.auth.esModerador() ? this.reportesPendientes().length : 0,
-  );
+  readonly cantidadPendientes = computed(() => (this.auth.esModerador() ? this.reportesPendientes().length : 0));
 
   /** Reportes que envió la persona con sesión, los más recientes primero. */
   readonly misReportes = computed(() => {
@@ -100,13 +87,9 @@ export class ModeracionFacade {
       .map((r) => this.detallar(r));
   });
 
-  readonly temasBaneados = computed(() =>
-    this.temasRepo.todos().filter((t) => t.estado === 'BANEADO'),
-  );
+  readonly temasBaneados = computed(() => this.temasRepo.todos().filter((t) => t.estado === 'BANEADO'));
 
-  readonly comentariosBaneados = computed(() =>
-    this.comentariosRepo.todos().filter((c) => c.baneado),
-  );
+  readonly comentariosBaneados = computed(() => this.comentariosRepo.todos().filter((c) => c.baneado));
 
   /** Todos los temas, para la tabla de contenido del panel. */
   readonly todosLosTemas = computed(() =>
@@ -383,17 +366,25 @@ export class ModeracionFacade {
     return exito(tipo === 'TEMA' ? 'El tema volvió a estar visible.' : 'El comentario volvió a estar visible.');
   }
 
-  describirContenido(tipo: TipoContenido, id: number): { extracto: string; temaId: number | null } {
+  /**
+   * Texto corto del contenido para las listas. Si ya no está en la caché: con retirado=true se sabe que
+   * lo baneó un moderador (ms-foro no se lo devuelve a quien no modera); si no, se da por eliminado.
+   */
+  describirContenido(tipo: TipoContenido, id: number, retirado = false): { extracto: string; temaId: number | null } {
+    const faltante = (nombre: string, cargado: boolean) => ({
+      extracto: cargado ? `${nombre} ${retirado ? 'retirado por moderación' : 'eliminado'}` : `${nombre} #${id}`,
+      temaId: null,
+    });
     if (tipo === 'TEMA') {
       const tema = this.temasRepo.buscarPorId(id);
       if (!tema) {
-        return { extracto: this.temasRepo.cargado() ? 'Tema eliminado' : `Tema #${id}`, temaId: null };
+        return faltante('Tema', this.temasRepo.cargado());
       }
       return { extracto: tema.titulo, temaId: tema.id };
     }
     const comentario = this.comentariosRepo.buscarPorId(id);
     if (!comentario) {
-      return { extracto: this.comentariosRepo.cargado() ? 'Comentario eliminado' : `Comentario #${id}`, temaId: null };
+      return faltante('Comentario', this.comentariosRepo.cargado());
     }
     const texto = comentario.contenido;
     return {
@@ -448,13 +439,12 @@ export class ModeracionFacade {
   }
 
   private detallar(reporte: Reporte): ReporteDetallado {
-    const tema =
-      reporte.tipoContenido === 'TEMA' ? this.temasRepo.buscarPorId(reporte.contenidoId) : undefined;
+    const tema = reporte.tipoContenido === 'TEMA' ? this.temasRepo.buscarPorId(reporte.contenidoId) : undefined;
     const comentario =
-      reporte.tipoContenido === 'COMENTARIO'
-        ? this.comentariosRepo.buscarPorId(reporte.contenidoId)
-        : undefined;
-    const { extracto, temaId } = this.describirContenido(reporte.tipoContenido, reporte.contenidoId);
+      reporte.tipoContenido === 'COMENTARIO' ? this.comentariosRepo.buscarPorId(reporte.contenidoId) : undefined;
+    // ms-moderacion cierra con "Sanción <id>: BANEAR" los reportes del contenido que se baneó.
+    const retirado = reporte.estado === 'RESUELTO' && (reporte.resolucion ?? '').startsWith('Sanción');
+    const { extracto, temaId } = this.describirContenido(reporte.tipoContenido, reporte.contenidoId, retirado);
     return {
       reporte,
       norma: this.normasRepo.buscarPorId(reporte.normaId),

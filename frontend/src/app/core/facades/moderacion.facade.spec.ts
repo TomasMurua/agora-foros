@@ -221,6 +221,19 @@ describe('ModeracionFacade', () => {
       expect(moderacion.describirContenido('COMENTARIO', 99)).toEqual({ extracto: 'Comentario eliminado', temaId: null });
     });
 
+    it('lo que falta porque un moderador lo baneó se muestra como retirado', async () => {
+      await sembrarTemas();
+      await sembrarComentarios();
+      expect(moderacion.describirContenido('TEMA', 99, true)).toEqual({
+        extracto: 'Tema retirado por moderación',
+        temaId: null,
+      });
+      expect(moderacion.describirContenido('COMENTARIO', 99, true)).toEqual({
+        extracto: 'Comentario retirado por moderación',
+        temaId: null,
+      });
+    });
+
     it('corta los comentarios de más de 90 caracteres', async () => {
       const justo = 'a'.repeat(90);
       await sembrarComentarios([comentarioDto(1, 3, { contenido: justo }), comentarioDto(2, 3, { contenido: `${justo}b` })]);
