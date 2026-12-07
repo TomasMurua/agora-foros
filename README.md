@@ -4,9 +4,10 @@ Foro en línea con frontend en Angular y tres microservicios en Spring Boot 3.5 
 Una persona se registra, inicia sesión, busca temas, los lee, publica y comenta. Si algo no cumple las normas del
 foro lo reporta, y un moderador o administrador lo banea.
 
-La versión 2.0.0 agrega el tercer microservicio (`ms-moderacion`), el frontend, un arquetipo Maven del que salen
-los tres microservicios y el despliegue con Docker en la nube. En esta versión el frontend y el backend funcionan
-por separado. El frontend trabaja con listas en memoria y el backend se prueba con Postman.
+La versión 2.0.0 agregó el tercer microservicio (`ms-moderacion`), el frontend, un arquetipo Maven del que salen
+los tres microservicios y el despliegue con Docker en la nube. En la 3.0.0 el frontend dejó las listas en memoria y
+usa los tres microservicios, así que lo que se ve y se cambia en la página se lee y se guarda en Oracle. Esta versión
+también agrega pruebas unitarias del frontend con Karma y Jasmine, y mide la cobertura en SonarQube.
 
 ## Arquitectura
 
@@ -74,7 +75,7 @@ sequenceDiagram
 
 ## Arquetipo
 
-`arquetipo/` es un arquetipo Maven (`cl.agora:agora-microservicio-archetype:1.0.0`). Lo armé con lo que
+`arquetipo/` es un arquetipo Maven (`cl.agora:agora-microservicio-archetype:1.1.0`). Lo armé con lo que
 `ms-usuarios` y `ms-foro` tenían en común. Genera un microservicio que ya trae:
 
 - Spring Boot 3.5 con Java 21 y los paquetes `controller`, `service`, `repository`, `model`, `dto`, `hateoas`,
@@ -83,6 +84,7 @@ sequenceDiagram
 - Errores en JSON con un `@RestControllerAdvice` y respuestas 401 y 403 con el mismo formato.
 - Conexión a Oracle por variables de entorno, local o con el Wallet de Oracle Cloud (`ojdbc11` + `oraclepki`).
 - Actuator con health checks, un Dockerfile de dos etapas y un test de la seguridad.
+- JaCoCo y la configuración de SonarQube, desde la versión 1.1.0.
 
 Para dejarlo disponible en el equipo, cada persona lo instala una vez en su repositorio Maven local. `mvn install`
 también corre la prueba del arquetipo, que genera un proyecto de ejemplo y lo compila con sus tests.
@@ -91,11 +93,11 @@ también corre la prueba del arquetipo, que genera un proyecto de ejemplo y lo c
 cd arquetipo && mvn install
 ```
 
-Después se crea un microservicio nuevo así. Con estos mismos parámetros se generó `ms-moderacion`:
+Después se crea un microservicio nuevo así. Con estos parámetros (y la versión 1.0.0) se generó `ms-moderacion`:
 
 ```bash
 mvn archetype:generate -DarchetypeGroupId=cl.agora -DarchetypeArtifactId=agora-microservicio-archetype \
-  -DarchetypeVersion=1.0.0 -DgroupId=cl.agora -DartifactId=ms-moderacion -Dversion=2.0.0 \
+  -DarchetypeVersion=1.1.0 -DgroupId=cl.agora -DartifactId=ms-moderacion -Dversion=2.0.0 \
   -Dpackage=cl.agora.moderacion -DnombreServicio=Moderacion -Dpuerto=8083 -DesquemaBd=MODERACION_MS
 ```
 
@@ -111,7 +113,7 @@ que corresponde al tipo de contenido y a la acción. `SancionService` no tiene u
 es una clase más. `ForoClient` es la única clase que conoce las rutas de `ms-foro` (un Gateway). El resto sigue lo
 que trae el arquetipo: capas MVC, Repository con Spring Data, DTOs con validaciones y ensambladores HATEOAS.
 
-En el frontend uso **Facade** y **Observer** sobre repositorios en memoria. Lo explico en la sección del frontend.
+En el frontend uso **Repository**, **Facade** y **Observer**. Lo explico en la sección del frontend.
 
 ## Frontend
 
@@ -120,10 +122,20 @@ vienen de npm, así que la página no carga nada de servidores externos. El nomb
 un pórtico griego), la paleta, la tipografía y las diez ilustraciones son propias. Los colores y las fuentes están
 definidos como variables CSS en `src/styles.css`.
 
-Los datos parten de los arreglos de `src/app/data`, que repiten los usuarios, categorías, temas, comentarios, normas,
-reportes y sanciones de los scripts de `bd/`. Todo lo que se crea o se cambia vive en memoria mientras la página está
-abierta. Si se recarga, vuelve a los datos iniciales. Solo el id de la sesión queda en `sessionStorage`, así que
-recargar no cierra la sesión.
+Los datos vienen de los tres microservicios por `HttpClient`. La página llama siempre a rutas relativas (`/api/...`)
+y lo que está delante de ella reparte cada prefijo a su microservicio, igual que en el diagrama de arriba.
+
+| Dónde corre | Quién reparte `/api` |
+|-------------|----------------------|
+| `npm start` (puerto 4200) | el proxy de desarrollo de Angular, configurado en `proxy.conf.json` |
+| `docker compose` (puerto 8080) | el nginx del contenedor del frontend (`nginx.conf`) |
+| la nube | Caddy (`deploy/Caddyfile`) |
+
+Como la página y la API quedan en el mismo origen, el navegador no necesita CORS. El login guarda el token y la cuenta
+en `sessionStorage`, así que recargar no cierra la sesión. Un interceptor HTTP agrega `Authorization: Bearer <token>` a
+cada llamada, y si un microservicio responde 401 porque el token venció, cierra la sesión. Cuando alguien entra, sale
+o se le vence el token, la aplicación vuelve a pedir los datos, porque los microservicios responden distinto según
+quién consulta. Lo baneado, por ejemplo, solo le llega a un moderador.
 
 Las páginas usan la grilla de 12 columnas de Bootstrap y las revisé en 375, 768 y 1280 px. En celular y tablet el menú
 se pliega, y desde los 1200 px se muestra completo.
@@ -144,16 +156,23 @@ En el detalle de un tema cada persona ve las acciones que le corresponden: comen
 cerrar lo propio, reportar lo ajeno, y banear o eliminar si modera. Los guards `authGuard`, `invitadoGuard` y `rolGuard`
 protegen las rutas, y las fachadas vuelven a revisar el permiso antes de ejecutar cada acción.
 
-Recuperar contraseña pide el correo, muestra un código de seis dígitos en pantalla porque no hay servidor de correo, y
-después pide la nueva contraseña. Como no hay pagos en el caso, no hay ninguna pantalla de pago.
+Recuperar contraseña pide el correo, después el código de seis dígitos y al final la nueva contraseña.
+`ms-usuarios` guarda el código en memoria por 10 minutos, acepta 3 intentos por código y, por correo, 5 códigos y
+5 fallos por hora. Responde lo mismo exista o no la cuenta, para que no sirva para averiguar qué correos están
+registrados. No hay servidor de correo, así que en `docker-compose.yml` la variable `RECUPERACION_MOSTRAR_CODIGO=true`
+hace que la respuesta traiga el código y la página lo muestre. Con eso cualquiera que sepa un correo podría cambiar
+esa contraseña, así que es solo para la demo local y el compose de `deploy/` no la activa. Como no hay pagos en el
+caso, no hay ninguna pantalla de pago.
 
 Patrones del frontend:
 
-- Repository. `core/repositories/repositorio-memoria.ts` es la base. Guarda el arreglo en un `signal` privado y lo
-  reemplaza en cada cambio, nunca lo modifica. Hay un repositorio por entidad (`usuario`, `foro` y `moderacion`).
+- Repository. `core/repositories/repositorio-http.ts` es la base. Cada repositorio conoce las rutas de un
+  microservicio, traduce el JSON (las listas de Spring HATEOAS vienen en `_embedded`) a los modelos del frontend y
+  guarda lo último que llegó en un `signal` privado. Lo reemplaza en cada cambio, nunca lo modifica.
 - Facade. `core/facades/` tiene `AuthFacade`, `ForoFacade`, `ModeracionFacade` y `AdminFacade`. Son lo único que
-  inyectan los componentes y concentran las reglas, por ejemplo que nadie reporte su propio contenido o que no se borre
-  una categoría con temas. Cada operación devuelve un `Resultado` con el mensaje que se muestra al usuario.
+  inyectan los componentes. Revisan lo que la interfaz necesita saber antes de llamar al backend, por ejemplo que nadie
+  reporte su propio contenido, y los microservicios lo vuelven a revisar. Cada operación es `async` y devuelve un
+  `Resultado` con el mensaje que se muestra al usuario, también cuando el backend responde con error.
 - Observer. Los repositorios exponen signals de solo lectura y las fachadas arman vistas con `computed()`, como
   `usuarioActual`, `temasVisibles` o `cantidadPendientes`. Las plantillas observan esas señales y se actualizan solas.
 - Las páginas de `features/` son contenedoras y los componentes de `shared/components` solo reciben datos y emiten
@@ -163,13 +182,14 @@ Cada formulario es un Reactive Form y repite las reglas en los atributos HTML (`
 `maxlength`, `pattern`, `type="email"`), con un mensaje en español bajo cada campo. Los validadores están en
 `core/validators/agora.validators.ts`. La contraseña tiene siete reglas y una lista bajo el campo muestra cuáles
 faltan: entre 8 y 20 caracteres, una mayúscula, una minúscula, un número, un carácter especial, sin espacios y sin el
-nombre de usuario. El nombre de usuario, el correo, las categorías y las normas no se pueden repetir.
+nombre de usuario. Si el nombre de usuario, el correo, una categoría o una norma ya existen, el microservicio responde
+409 y el formulario muestra su mensaje.
 
 ```bash
 cd frontend
 npm install
-npm start                    # http://localhost:4200
-npm test -- --watch=false    # 44 tests de validadores, fachadas, guards y plurales
+npm start                    # http://localhost:4200, con los microservicios corriendo
+npm test                     # pruebas unitarias en Chrome (ver Pruebas y cobertura)
 npm run build                # dist/agora-web
 ```
 
@@ -192,11 +212,13 @@ evaluación es una versión cerrada. Por eso me sirve más GitFlow. `main` queda
 Las ramas de la versión 2.0.0 son `feature/arquetipo`, `feature/foro-baneo`, `feature/servicios-arquetipo`,
 `feature/ms-moderacion`, `feature/postman-moderacion`, `feature/docker-cloud`, `feature/frontend-angular`,
 `docs/readme-v2`, `fix/revision-v2` (correcciones después de revisar todo contra lo pedido) y `release/2.0.0`.
+Las de la versión 3.0.0 son `feature/api-frontend` (lo que le faltaba al backend para el frontend),
+`feature/frontend-integracion` y `feature/pruebas-frontend`.
 
 ## Requisitos
 
 - JDK 21 y Maven 3.9 (cada microservicio trae `./mvnw`)
-- Node.js 22 y npm, para el frontend
+- Node.js 22 y npm, para el frontend, y Google Chrome para sus pruebas
 - Docker con Docker Compose
 - Postman
 
@@ -310,7 +332,62 @@ La carpeta de `ms-moderacion` crea un tema y un comentario, los reporta, los ban
 lo que creó, incluidos sus reportes y sanciones. Por eso la colección se puede correr varias veces seguidas y la base
 queda con los mismos datos iniciales.
 
-Los tests unitarios se corren con `./mvnw test` en cada microservicio y con `npm test` en el frontend.
+## Pruebas y cobertura
+
+### Frontend
+
+Las pruebas unitarias usan Karma y Jasmine, con el builder `@angular/build:karma` de Angular:
+
+```bash
+cd frontend
+npm test                   # abre Chrome y vuelve a correr las pruebas al guardar
+npm run test:cobertura     # una vez, en Chrome sin ventana, con informe de cobertura
+```
+
+Hay 866 pruebas en 60 archivos `*.spec.ts`, cada uno junto a la clase que prueba. Las de repositorios y fachadas usan
+`HttpTestingController`, que responde lo mismo que respondería cada microservicio (listas HAL, errores 400, 401, 404
+y 409), y revisan qué ruta, método y cuerpo se mandó. Las de componentes cambian las fachadas por dobles con signals y
+revisan lo que se ve: el spinner mientras carga, los mensajes de los formularios, los botones deshabilitados mientras
+se procesa, los avisos y la navegación. Los datos y las funciones que comparten están en `src/testing/`. Jasmine corre
+las pruebas en orden aleatorio, así que ninguna depende de lo que dejó la anterior.
+
+`karma.conf.js` deja el informe de Istanbul en `coverage/agora-web`: `index.html` para verlo en el navegador y
+`lcov.info` para SonarQube. Si la cobertura global baja del 80 % en sentencias, ramas, funciones o líneas,
+`npm run test:cobertura` termina con error. Hoy da 100 % de sentencias, 99,4 % de ramas, 100 % de funciones y 100 % de
+líneas. Quedan fuera del cálculo `main.ts` y los archivos de rutas, que solo declaran configuración.
+
+### SonarQube
+
+`frontend/sonar-project.properties` define el proyecto `agora-foros-frontend`. Analiza `src` sin los `*.spec.ts` ni
+`src/testing`, y lee la cobertura desde `coverage/agora-web/lcov.info`. Con SonarQube corriendo en
+`http://localhost:9000` y un token generado en *My Account > Security*:
+
+```bash
+docker run -d --name sonarqube -p 9000:9000 sonarqube:community   # la primera vez
+cd frontend
+npm run test:cobertura
+SONAR_TOKEN=<token> npm run sonar
+```
+
+El último análisis dio 99,8 % de cobertura, 0 bugs, 0 vulnerabilidades, 0 code smells y el quality gate aprobado. Las
+contraseñas de las cuentas de demostración que muestra la página de login llevan `NOSONAR`. Son las mismas de la tabla
+de usuarios de prueba y las dejé públicas a propósito.
+
+### Backend
+
+Cada microservicio tiene pruebas de sus servicios con JUnit 5 y Mockito, y `ms-moderacion` también prueba las
+estrategias y el cliente de `ms-foro`. Son 19 en `ms-usuarios`, 21 en `ms-foro` y 25 en `ms-moderacion`. JaCoCo mide la
+cobertura, y cada `pom.xml` trae la clave de su proyecto en SonarQube (`agora-foros-ms-usuarios`, `agora-foros-ms-foro`
+y `agora-foros-ms-moderacion`).
+
+```bash
+cd ms-usuarios
+./mvnw test                                   # informe en target/site/jacoco/index.html
+./mvnw verify sonar:sonar -Dsonar.token=<token>
+```
+
+La cobertura del backend todavía es baja, entre 36 y 45 % de las líneas, porque los controladores y la seguridad los
+pruebo con la colección de Postman y no con pruebas unitarias.
 
 ## Usuarios de prueba
 
@@ -332,6 +409,9 @@ con el token del login. En la nube todas las rutas cuelgan del mismo dominio.
 | Método | Ruta | Qué hace | Acceso |
 |--------|------|----------|--------|
 | POST | `/api/auth/login` | Inicia sesión con nombre de usuario o correo y devuelve el token | Público |
+| POST | `/api/auth/recuperacion` | Genera un código de recuperación para el correo | Público |
+| POST | `/api/auth/recuperacion/verificar` | Revisa el código antes de pedir la nueva contraseña | Público |
+| POST | `/api/auth/recuperacion/restablecer` | Cambia la contraseña con el código | Público |
 | POST | `/api/usuarios` | Registra un usuario. Un ADMIN con sesión puede indicar `rolId` | Público |
 | GET | `/api/usuarios?rol=` | Lista usuarios. El filtro por rol es opcional | ADMIN, MODERADOR |
 | GET | `/api/usuarios/me` | Devuelve la cuenta que inició sesión | Con sesión |
@@ -357,6 +437,7 @@ con el token del login. En la nube todas las rutas cuelgan del mismo dominio.
 | DELETE | `/api/temas/{id}` | Elimina el tema junto con sus comentarios | Autor, MODERADOR, ADMIN |
 | GET | `/api/temas/{id}/comentarios` | Lista los comentarios de un tema | Público |
 | POST | `/api/temas/{id}/comentarios` | Comenta un tema abierto | Con sesión |
+| GET | `/api/comentarios?usuarioId=&baneado=` | Lista comentarios de todos los temas, por autor o por baneo | Público |
 | GET | `/api/comentarios/{id}` | Devuelve un comentario | Público |
 | PUT | `/api/comentarios/{id}` | Edita el comentario | Autor |
 | PUT | `/api/comentarios/{id}/baneo` | Banea o restaura el comentario. Lo usa `ms-moderacion` | MODERADOR, ADMIN |
@@ -419,6 +500,7 @@ Todos los errores vuelven en JSON con esta forma:
 | 403 | El rol no tiene permiso o la cuenta está bloqueada |
 | 404 | El recurso no existe, o está baneado y quien consulta no modera |
 | 409 | Datos repetidos, comentario en un tema cerrado o baneado, reporte ya revisado o contenido que ya estaba baneado |
+| 429 | Demasiados códigos o intentos de recuperación de contraseña para el mismo correo en una hora |
 | 503 | `ms-moderacion` no pudo contactar a `ms-foro` |
 
 ## Estructura del repositorio
