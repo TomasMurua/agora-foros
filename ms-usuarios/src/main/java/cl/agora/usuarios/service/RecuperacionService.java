@@ -57,7 +57,11 @@ public class RecuperacionService {
             "Si el correo está registrado, enviamos un código de 6 dígitos que vence en %d minutos";
     static final String MENSAJE_LIMITE =
             "Hubo demasiados intentos con este correo. Espera una hora antes de volver a intentarlo";
-    /** Tope de correos en memoria, para que un script con correos al azar no la llene. */
+    /**
+     * Tope de correos en memoria, para que un script con correos al azar no la llene. Al llegar al
+     * tope se descartan los correos sin cuenta (sus límites no protegen ninguna clave), no los de
+     * cuentas reales, así nadie puede borrar los fallos de una cuenta ni bloquear a los demás.
+     */
     static final int MAX_CORREOS = 10_000;
 
     private final UsuarioRepository usuarioRepository;
@@ -103,7 +107,7 @@ public class RecuperacionService {
         if (!registros.containsKey(correo) && registros.size() >= MAX_CORREOS) {
             limpiar();
             if (registros.size() >= MAX_CORREOS) {
-                throw ApiException.demasiadasSolicitudes("Hay demasiadas solicitudes de recuperación. Intenta más tarde");
+                descartarCorreosSinCuenta();
             }
         }
 
@@ -118,6 +122,7 @@ public class RecuperacionService {
             registro.pedidos.addLast(ahora);
             // Sin cuenta activa queda un código señuelo (usuarioId null) que nunca sirve.
             registro.codigo = new Codigo(usuarioId, codigo, expira);
+            registro.cuentaReal |= usuarioId != null;
             return registro;
         });
         String mensaje = MENSAJE_SOLICITUD.formatted(minutosVigencia);
@@ -217,6 +222,13 @@ public class RecuperacionService {
         }
     }
 
+    private void descartarCorreosSinCuenta() {
+        log.warn("Recuperación: se llegó al tope de {} correos en memoria; se descartan los que no tienen cuenta", MAX_CORREOS);
+        for (String correo : registros.keySet()) {
+            registros.computeIfPresent(correo, (c, r) -> r.cuentaReal ? r : null);
+        }
+    }
+
     int correosEnMemoria() {
         return registros.size();
     }
@@ -270,6 +282,8 @@ public class RecuperacionService {
         private Instant inicioFallos;
         private int fallos;
         private Codigo codigo;
+        /** true si alguna vez se pidió un código para una cuenta real con este correo. */
+        private boolean cuentaReal;
 
         void descartarAntiguos(Instant ahora) {
             Instant limite = ahora.minus(VENTANA);

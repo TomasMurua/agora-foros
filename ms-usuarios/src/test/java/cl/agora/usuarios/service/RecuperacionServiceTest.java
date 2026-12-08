@@ -145,6 +145,20 @@ class RecuperacionServiceTest {
     }
 
     @Test
+    void alLlegarAlTopeSeDescartanLosCorreosSinCuentaYNoLosDeCuentasReales() {
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        String codigo = service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo();
+        for (int i = 0; i < RecuperacionService.MAX_CORREOS; i++) {
+            service.solicitar(new RecuperacionSolicitudRequest("azar" + i + "@prueba.cl"));
+        }
+
+        // Nadie queda bloqueado por el tope, y el código de la cuenta real sigue vigente
+        assertThat(service.correosEnMemoria()).isLessThanOrEqualTo(RecuperacionService.MAX_CORREOS);
+        assertThat(service.verificar(new RecuperacionVerificarRequest(CORREO, codigo)).mensaje())
+                .startsWith("Código verificado");
+    }
+
+    @Test
     void verificarSinHaberPedidoCodigoResponde400() {
         assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest("otro@agora.cl", "123456")))
                 .isInstanceOf(ApiException.class)
