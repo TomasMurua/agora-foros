@@ -1,4 +1,17 @@
-@if (tema(); as t) {
+@if (estado() === 'cargando') {
+  <div class="container py-5">
+    <app-cargando texto="Cargando el tema..." />
+  </div>
+} @else if (estado() === 'error') {
+  <div class="container py-5">
+    <app-estado-vacio titulo="No pudimos cargar el tema" [texto]="mensajeError()">
+      <div class="d-flex flex-wrap justify-content-center gap-2">
+        <button type="button" class="btn btn-primary" (click)="cargar()"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reintentar</button>
+        <a class="btn btn-outline-primary" routerLink="/explorar">Volver a explorar</a>
+      </div>
+    </app-estado-vacio>
+  </div>
+} @else if (estado() === 'listo' && tema(); as t) {
   @if (visible()) {
     <section class="cabecera-pagina cabecera-tema">
       <div class="container">
@@ -32,11 +45,11 @@
           }
           <article class="panel tema-detalle">
             <header class="d-flex align-items-center gap-3 mb-3">
-              <app-avatar [nombre]="t.autor" [color]="autor()?.colorAvatar" tamano="lg" />
+              <app-avatar [nombre]="t.autor" [color]="colorDe(t.autor)" tamano="lg" />
               <div>
-                <strong class="d-block">{{ autor()?.nombreCompleto ?? t.autor }}</strong>
+                <strong class="d-block">{{ t.autor }}</strong>
                 <span class="texto-suave small">
-                  &#64;{{ t.autor }} · <time [attr.datetime]="t.fechaCreacion">{{ t.fechaCreacion | date: "d 'de' MMMM y, HH:mm" }}</time>
+                  <time [attr.datetime]="t.fechaCreacion">{{ t.fechaCreacion | date: "d 'de' MMMM y, HH:mm" }}</time>
                   @if (t.fechaActualizacion) { · editado {{ t.fechaActualizacion | tiempoRelativo }} }
                 </span>
               </div>
@@ -52,7 +65,7 @@
                 <a class="btn btn-outline-primary btn-sm" [routerLink]="['/temas', t.id, 'editar']"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</a>
               }
               @if (foro.puedeCambiarEstado(t)) {
-                <button type="button" class="btn btn-outline-secondary btn-sm" (click)="alternarEstado()">
+                <button type="button" class="btn btn-outline-secondary btn-sm" (click)="alternarEstado()" [disabled]="procesando()">
                   @if (t.estado === 'ABIERTO') {
                     <i class="bi bi-lock" aria-hidden="true"></i> Cerrar tema
                   } @else {
@@ -75,7 +88,7 @@
                 }
               }
               @if (foro.puedeEliminarTema(t)) {
-                <button type="button" class="btn btn-outline-danger btn-sm" (click)="eliminarTema()"><i class="bi bi-trash" aria-hidden="true"></i> Eliminar</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" (click)="eliminarTema()" [disabled]="procesando()"><i class="bi bi-trash" aria-hidden="true"></i> Eliminar</button>
               }
             </div>
           </article>
@@ -119,7 +132,13 @@
                     <app-contador-caracteres class="ms-auto" [control]="nuevoComentario" [maximo]="limites.max" />
                   </div>
                   <div class="text-end mt-2">
-                    <button type="submit" class="btn btn-primary" [disabled]="nuevoComentario.invalid && enviado()"><i class="bi bi-send" aria-hidden="true"></i> Comentar</button>
+                    <button type="submit" class="btn btn-primary" [disabled]="enviando() || (nuevoComentario.invalid && enviado())">
+                      @if (enviando()) {
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Publicando...
+                      } @else {
+                        <i class="bi bi-send" aria-hidden="true"></i> Comentar
+                      }
+                    </button>
                   </div>
                 </form>
               }
@@ -131,19 +150,9 @@
           <div class="panel mb-3">
             <h2 class="h6 text-uppercase texto-suave">Sobre el autor</h2>
             <div class="d-flex align-items-center gap-3">
-              <app-avatar [nombre]="t.autor" [color]="autor()?.colorAvatar" />
-              <div>
-                <strong class="d-block">{{ t.autor }}</strong>
-                @if (autor(); as a) {
-                  <span class="small texto-suave">En Ágora desde {{ a.fechaRegistro | date: 'MMMM y' }}</span>
-                } @else {
-                  <span class="small texto-suave">Cuenta eliminada</span>
-                }
-              </div>
+              <app-avatar [nombre]="t.autor" [color]="colorDe(t.autor)" />
+              <strong>{{ t.autor }}</strong>
             </div>
-            @if (autor()?.bio) {
-              <p class="small mt-3 mb-0">{{ autor()?.bio }}</p>
-            }
           </div>
           <div class="panel">
             <h2 class="h6 text-uppercase texto-suave">Antes de responder</h2>
@@ -164,11 +173,12 @@
         [icono]="d.accion === 'reportar' ? 'flag' : d.accion === 'banear' ? 'slash-circle' : 'arrow-counterclockwise'"
         [descripcion]="d.accion === 'reportar' ? 'Tu reporte llega al equipo de moderación. Nadie más verá quién lo envió.' : d.accion === 'banear' ? 'El contenido dejará de verse para los usuarios y la sanción quedará en el historial.' : 'El contenido vuelve a verse y la restauración queda en el historial.'"
         [contexto]="d.contexto"
-        [normas]="moderacion.normas()"
+        [normas]="moderacion.normasActivas()"
         [pedirNorma]="d.accion !== 'restaurar'"
         [etiquetaMotivo]="d.accion === 'reportar' ? 'Cuéntanos qué pasa' : 'Motivo'"
         [textoConfirmar]="d.accion === 'reportar' ? 'Enviar reporte' : d.accion === 'banear' ? 'Banear' : 'Restaurar'"
         [peligro]="d.accion === 'banear'"
+        [ocupado]="procesando()"
         (confirmar)="confirmarDialogo($event)"
         (cancelar)="dialogo.set(null)" />
     }

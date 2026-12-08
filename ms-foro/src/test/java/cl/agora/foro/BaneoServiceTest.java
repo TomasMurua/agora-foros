@@ -197,6 +197,29 @@ class BaneoServiceTest {
         }
     }
 
+    @Test
+    void laListaGeneralDeComentariosFiltraPorAutorYBaneoSegunElRol() {
+        Tema abierto = tema(1L, camila, EstadoTema.ABIERTO);
+        Tema temaBaneado = tema(7L, camila, EstadoTema.BANEADO);
+        Comentario visible = comentario(1L, abierto, false);
+        Comentario baneado = comentario(2L, abierto, true);
+        Comentario enTemaBaneado = comentario(3L, temaBaneado, false);
+        Comentario deCamila = comentario(4L, abierto, false);
+        deCamila.setUsuarioId(camila.id());
+        when(comentarioRepository.findAllByOrderByFechaCreacionAsc())
+                .thenReturn(List.of(visible, baneado, enTemaBaneado, deCamila));
+
+        assertThat(comentarioService.listar(null, null, null)).extracting(ComentarioResponse::id)
+                .containsExactly(1L, 4L);
+        assertThat(comentarioService.listar(null, null, moderador)).extracting(ComentarioResponse::id)
+                .containsExactly(1L, 2L, 3L, 4L);
+        assertThat(comentarioService.listar(null, true, moderador)).extracting(ComentarioResponse::id)
+                .containsExactly(2L);
+        assertThat(comentarioService.listar(null, true, camila)).isEmpty();
+        assertThat(comentarioService.listar(camila.id(), null, matias)).extracting(ComentarioResponse::id)
+                .containsExactly(4L);
+    }
+
     private static Tema tema(Long id, UsuarioActual autor, EstadoTema estado) {
         Categoria c = new Categoria();
         c.setId(1L);

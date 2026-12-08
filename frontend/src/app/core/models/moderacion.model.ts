@@ -8,6 +8,8 @@ export interface Norma {
   titulo: string;
   descripcion: string;
   gravedad: Gravedad;
+  /** Una norma desactivada no se puede citar en reportes nuevos. */
+  activa: boolean;
 }
 
 export type TipoContenido = 'TEMA' | 'COMENTARIO';
@@ -19,6 +21,8 @@ export interface Reporte {
   tipoContenido: TipoContenido;
   contenidoId: number;
   normaId: number;
+  /** Código y título de la norma, por ejemplo "N2 Respeto". */
+  norma: string;
   motivo: string;
   reportanteId: number;
   reportante: string;
@@ -38,9 +42,11 @@ export interface Sancion {
   contenidoId: number;
   accion: AccionSancion;
   normaId: number | null;
+  norma: string | null;
   motivo: string;
   moderadorId: number;
   moderador: string;
+  reporteId: number | null;
   fecha: string;
 }
 

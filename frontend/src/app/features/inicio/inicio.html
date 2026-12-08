@@ -16,10 +16,10 @@
           }
           <a class="btn btn-outline-primary btn-lg" routerLink="/explorar">Explorar temas</a>
         </div>
-        <dl class="hero-cifras">
-          <div><dt>Temas</dt><dd>{{ foro.estadisticas().temas }}</dd></div>
-          <div><dt>Comentarios</dt><dd>{{ foro.estadisticas().comentarios }}</dd></div>
-          <div><dt>Categorías</dt><dd>{{ foro.estadisticas().categorias }}</dd></div>
+        <dl class="hero-cifras placeholder-glow" [attr.aria-busy]="!foro.listo()">
+          <div><dt>Temas</dt><dd>@if (foro.listo()) { {{ foro.estadisticas().temas }} } @else { <span class="placeholder w-75" aria-hidden="true"></span> }</dd></div>
+          <div><dt>Comentarios</dt><dd>@if (foro.listo()) { {{ foro.estadisticas().comentarios }} } @else { <span class="placeholder w-75" aria-hidden="true"></span> }</dd></div>
+          <div><dt>Categorías</dt><dd>@if (foro.listo()) { {{ foro.estadisticas().categorias }} } @else { <span class="placeholder w-75" aria-hidden="true"></span> }</dd></div>
         </dl>
       </div>
       <div class="col-12 col-md-5 col-lg-6 text-center">
@@ -38,13 +38,17 @@
       </div>
       <a class="enlace-flecha" routerLink="/explorar">Ver todos los temas <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </div>
-    <div class="row g-3">
-      @for (categoria of foro.categorias(); track categoria.id; let i = $index) {
-        <div class="col-12 col-md-6 col-lg-4">
-          <app-categoria-card [categoria]="categoria" [temas]="foro.temasEnCategoria(categoria.id)" [tono]="tono(i)" />
-        </div>
-      }
-    </div>
+    @if (foro.listo()) {
+      <div class="row g-3">
+        @for (categoria of foro.categorias(); track categoria.id; let i = $index) {
+          <div class="col-12 col-md-6 col-lg-4">
+            <app-categoria-card [categoria]="categoria" [temas]="foro.temasEnCategoria(categoria.id)" [tono]="tono(i)" />
+          </div>
+        }
+      </div>
+    } @else {
+      <app-cargando texto="Cargando categorías..." />
+    }
   </div>
 </section>
 
@@ -58,25 +62,33 @@
             <h2 class="seccion-titulo">Temas populares</h2>
           </div>
         </div>
-        <div class="row g-3">
-          @for (resumen of foro.temasPopulares(); track resumen.tema.id) {
-            <div class="col-12 col-md-6">
-              <app-tema-card [resumen]="resumen" />
-            </div>
-          }
-        </div>
+        @if (foro.listo()) {
+          <div class="row g-3">
+            @for (resumen of foro.temasPopulares(); track resumen.tema.id) {
+              <div class="col-12 col-md-6">
+                <app-tema-card [resumen]="resumen" />
+              </div>
+            }
+          </div>
+        } @else {
+          <app-cargando texto="Cargando temas..." />
+        }
       </div>
       <aside class="col-12 col-lg-4">
         <div class="panel h-100">
           <h2 class="h5 mb-3"><i class="bi bi-lightning-charge text-acento" aria-hidden="true"></i> Recién publicados</h2>
-          <ol class="lista-recientes">
-            @for (resumen of foro.temasRecientes(); track resumen.tema.id) {
-              <li>
-                <a [routerLink]="['/temas', resumen.tema.id]">{{ resumen.tema.titulo }}</a>
-                <span>{{ resumen.tema.autor }} · {{ resumen.categoria?.nombre }}</span>
-              </li>
-            }
-          </ol>
+          @if (foro.listo()) {
+            <ol class="lista-recientes">
+              @for (resumen of foro.temasRecientes(); track resumen.tema.id) {
+                <li>
+                  <a [routerLink]="['/temas', resumen.tema.id]">{{ resumen.tema.titulo }}</a>
+                  <span>{{ resumen.tema.autor }} · {{ resumen.categoria?.nombre }}</span>
+                </li>
+              }
+            </ol>
+          } @else {
+            <app-cargando texto="Cargando temas..." />
+          }
           <div class="nota-normas mt-4">
             <img src="ilustraciones/normas.svg" alt="" width="64" height="64" />
             <p class="mb-0">Antes de publicar, revisa las <a routerLink="/normas">normas del foro</a>. Mantienen la conversación sana.</p>

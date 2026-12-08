@@ -10,10 +10,16 @@
     </parent>
     <groupId>cl.agora</groupId>
     <artifactId>ms-moderacion</artifactId>
-    <version>2.0.0</version>
+    <version>3.0.0</version>
     <name>ms-moderacion</name>
     <description>Microservicio de moderacion de Agora Foros: normas, reportes y sanciones</description>
     <properties>
+        <jacoco.version>0.8.16</jacoco.version>
+        <!-- SonarQube local: ./mvnw verify sonar:sonar -Dsonar.token=$SONAR_TOKEN -->
+        <sonar.projectKey>agora-foros-ms-moderacion</sonar.projectKey>
+        <sonar.projectName>Agora Foros - ms-moderacion</sonar.projectName>
+        <sonar.host.url>http://localhost:9000</sonar.host.url>
+        <sonar.coverage.exclusions>**/*Application.java</sonar.coverage.exclusions>
         <java.version>21</java.version>
     </properties>
     <dependencies>
@@ -99,6 +105,32 @@
                         </exclude>
                     </excludes>
                 </configuration>
+            </plugin>
+            <plugin>
+                <!-- Cobertura de las pruebas: target/site/jacoco/index.html y jacoco.xml para SonarQube -->
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <configuration>
+                    <excludes>
+                        <exclude>**/*Application.class</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>preparar-agente</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>informe</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

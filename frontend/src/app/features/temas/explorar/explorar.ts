@@ -7,13 +7,14 @@ import { AuthFacade } from '../../../core/facades/auth.facade';
 import { ForoFacade } from '../../../core/facades/foro.facade';
 import { EstadoTema, FiltrosTemas, OrdenTemas } from '../../../core/models/foro.model';
 import { CampoError } from '../../../shared/components/campo-error';
+import { Cargando } from '../../../shared/components/cargando';
 import { EstadoVacio } from '../../../shared/components/estado-vacio';
 import { TemaCard } from '../../../shared/components/tema-card';
 
 /** Página contenedora: búsqueda de temas con filtros. */
 @Component({
   selector: 'app-explorar',
-  imports: [ReactiveFormsModule, RouterLink, TemaCard, EstadoVacio, CampoError],
+  imports: [ReactiveFormsModule, RouterLink, TemaCard, EstadoVacio, CampoError, Cargando],
   templateUrl: './explorar.html',
 })
 export class Explorar {

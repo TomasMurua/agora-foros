@@ -1,4 +1,6 @@
-import { Injectable, computed, inject } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { mensajeDeError } from '../api/api';
 import {
   Categoria,
   Comentario,
@@ -7,20 +9,19 @@ import {
   ResumenTema,
   Tema,
 } from '../models/foro.model';
-import { Resultado, exito, fallo } from '../models/resultado.model';
+import { Resultado, exito, fallo, noEncontrado } from '../models/resultado.model';
 import { CategoriaRepository, ComentarioRepository, TemaRepository } from '../repositories/foro.repository';
-import { ReporteRepository } from '../repositories/moderacion.repository';
+import { normalizar } from '../utils/texto';
 import { AuthFacade } from './auth.facade';
 
-/** Quita tildes y pasa a minúsculas para comparar textos en la búsqueda. */
-export function normalizar(texto: string): string {
-  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-}
+export { normalizar } from '../utils/texto';
 
 /**
- * Patrón Facade: reúne categorías, temas y comentarios en una sola API para
- * los componentes. Aquí viven las reglas del foro: quién ve un tema baneado,
- * quién puede editar, cerrar o eliminar, y que no se comente un tema cerrado.
+ * Patrón Facade: reúne categorías, temas y comentarios de ms-foro en una sola
+ * API para los componentes. Aquí viven las reglas que la interfaz necesita
+ * saber antes de llamar al backend (quién ve un tema baneado, quién puede
+ * editar, cerrar o eliminar, que no se comente un tema cerrado); ms-foro las
+ * vuelve a revisar y es quien tiene la última palabra.
  *
  * Patrón Observer: las listas que expone (categorias, temasVisibles,
  * temasPopulares, estadisticas) son computed que observan los repositorios y
@@ -33,7 +34,14 @@ export class ForoFacade {
   private readonly categoriasRepo = inject(CategoriaRepository);
   private readonly temasRepo = inject(TemaRepository);
   private readonly comentariosRepo = inject(ComentarioRepository);
-  private readonly reportesRepo = inject(ReporteRepository);
+
+  private readonly _errorCarga = signal<string | null>(null);
+
+  /** true cuando ya llegaron las categorías y los temas del backend. */
+  readonly listo = computed(() => this.categoriasRepo.cargado() && this.temasRepo.cargado());
+
+  /** Mensaje del último recargar() que falló; null si cargó bien o está cargando. */
+  readonly errorCarga = this._errorCarga.asReadonly();
 
   readonly categorias = computed(() =>
     [...this.categoriasRepo.todos()].sort((a, b) => a.id - b.id),
@@ -56,18 +64,21 @@ export class ForoFacade {
 
   readonly temasRecientes = computed(() =>
     this.resumir(
-      [...this.temasVisibles()]
+      this.temasVisibles()
         .filter((t) => t.estado !== 'BANEADO')
         .sort((a, b) => b.fechaCreacion.localeCompare(a.fechaCreacion))
         .slice(0, 5),
     ),
   );
 
-  readonly estadisticas = computed(() => ({
-    temas: this.temasRepo.todos().filter((t) => t.estado !== 'BANEADO').length,
-    comentarios: this.comentariosRepo.todos().filter((c) => !c.baneado).length,
-    categorias: this.categoriasRepo.todos().length,
-  }));
+  readonly estadisticas = computed(() => {
+    const publicados = this.temasRepo.todos().filter((t) => t.estado !== 'BANEADO');
+    return {
+      temas: publicados.length,
+      comentarios: publicados.reduce((suma, t) => suma + t.cantidadComentarios, 0),
+      categorias: this.categoriasRepo.todos().length,
+    };
+  });
 
   /** Autores con temas visibles, para el filtro de la búsqueda. */
   readonly autores = computed(() =>
@@ -86,6 +97,27 @@ export class ForoFacade {
     );
   });
 
+  /**
+   * Pide de nuevo categorías y temas. Se llama al abrir la aplicación y cada
+   * vez que cambia la sesión, porque ms-foro responde distinto según quién
+   * consulta (los temas baneados solo llegan a MODERADOR y ADMIN). Con
+   * vaciarComentarios=false (botón Reintentar) conserva los comentarios ya cargados.
+   */
+  async recargar(vaciarComentarios = true): Promise<Resultado> {
+    if (vaciarComentarios) {
+      this.comentariosRepo.vaciar();
+    }
+    this._errorCarga.set(null);
+    try {
+      await Promise.all([this.categoriasRepo.cargar(), this.temasRepo.cargar()]);
+      return exito('Datos del foro actualizados.');
+    } catch (error) {
+      const mensaje = mensajeDeError(error);
+      this._errorCarga.set(mensaje);
+      return fallo(mensaje);
+    }
+  }
+
   categoriaPorId(id: number): Categoria | undefined {
     return this.categoriasRepo.buscarPorId(id);
   }
@@ -101,6 +133,25 @@ export class ForoFacade {
     return this.temasRepo.buscarPorId(id);
   }
 
+  /**
+   * Abre un tema: lo pide a ms-foro (que suma la visita) junto con sus
+   * comentarios. Si ya no existe o no se puede ver, lo saca de la caché.
+   */
+  async abrirTema(id: number): Promise<Resultado<Tema>> {
+    try {
+      const tema = await this.temasRepo.obtener(id, true);
+      await this.comentariosRepo.cargarDeTema(id);
+      return exito('', tema);
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 404) {
+        this.temasRepo.olvidar(id);
+        this.comentariosRepo.quitarDeTema(id);
+        return noEncontrado('El tema no existe.');
+      }
+      return fallo(mensajeDeError(error));
+    }
+  }
+
   puedeVerTema(tema: Tema): boolean {
     return tema.estado !== 'BANEADO' || this.auth.esModerador();
   }
@@ -109,7 +160,7 @@ export class ForoFacade {
     return {
       tema,
       categoria: this.categoriasRepo.buscarPorId(tema.categoriaId),
-      comentarios: this.comentariosRepo.porTema(tema.id).filter((c) => !c.baneado).length,
+      comentarios: tema.cantidadComentarios,
     };
   }
 
@@ -157,13 +208,6 @@ export class ForoFacade {
       .sort((a, b) => a.fechaCreacion.localeCompare(b.fechaCreacion));
   }
 
-  registrarVista(temaId: number): void {
-    const tema = this.temasRepo.buscarPorId(temaId);
-    if (tema && this.puedeVerTema(tema)) {
-      this.temasRepo.actualizar(temaId, { vistas: tema.vistas + 1 });
-    }
-  }
-
   // ---- Permisos ----
 
   esAutor(tema: { usuarioId: number }): boolean {
@@ -196,29 +240,26 @@ export class ForoFacade {
 
   // ---- Operaciones ----
 
-  publicarTema(datos: DatosTema): Resultado<Tema> {
-    const usuario = this.auth.usuarioActual();
-    if (!usuario) {
+  async publicarTema(datos: DatosTema): Promise<Resultado<Tema>> {
+    if (!this.auth.usuarioActual()) {
       return fallo('Debes iniciar sesión para publicar.');
     }
     if (!this.categoriasRepo.buscarPorId(Number(datos.categoriaId))) {
       return fallo('La categoría elegida no existe.');
     }
-    const tema = this.temasRepo.crear({
-      categoriaId: Number(datos.categoriaId),
-      usuarioId: usuario.id,
-      autor: usuario.nombreUsuario,
-      titulo: datos.titulo.trim(),
-      contenido: datos.contenido.trim(),
-      estado: 'ABIERTO',
-      vistas: 0,
-      fechaCreacion: new Date().toISOString(),
-      fechaActualizacion: null,
-    });
-    return exito('Tu tema quedó publicado.', tema);
+    try {
+      const tema = await this.temasRepo.crear({
+        categoriaId: Number(datos.categoriaId),
+        titulo: datos.titulo.trim(),
+        contenido: datos.contenido.trim(),
+      });
+      return exito('Tu tema quedó publicado.', tema);
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  editarTema(id: number, datos: DatosTema): Resultado<Tema> {
+  async editarTema(id: number, datos: DatosTema): Promise<Resultado<Tema>> {
     const tema = this.temasRepo.buscarPorId(id);
     if (!tema) {
       return fallo('El tema no existe.');
@@ -229,17 +270,20 @@ export class ForoFacade {
     if (!this.categoriasRepo.buscarPorId(Number(datos.categoriaId))) {
       return fallo('La categoría elegida no existe.');
     }
-    const actualizado = this.temasRepo.actualizar(id, {
-      titulo: datos.titulo.trim(),
-      categoriaId: Number(datos.categoriaId),
-      contenido: datos.contenido.trim(),
-      fechaActualizacion: new Date().toISOString(),
-    });
-    return exito('Los cambios del tema quedaron guardados.', actualizado);
+    try {
+      const actualizado = await this.temasRepo.actualizar(id, {
+        titulo: datos.titulo.trim(),
+        categoriaId: Number(datos.categoriaId),
+        contenido: datos.contenido.trim(),
+      });
+      return exito('Los cambios del tema quedaron guardados.', actualizado);
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
   /** Cierra un tema abierto o reabre uno cerrado. */
-  alternarEstadoTema(id: number): Resultado<Tema> {
+  async alternarEstadoTema(id: number): Promise<Resultado<Tema>> {
     const tema = this.temasRepo.buscarPorId(id);
     if (!tema) {
       return fallo('El tema no existe.');
@@ -248,14 +292,18 @@ export class ForoFacade {
       return fallo('No tienes permiso para cambiar el estado de este tema.');
     }
     const estado = tema.estado === 'ABIERTO' ? 'CERRADO' : 'ABIERTO';
-    const actualizado = this.temasRepo.actualizar(id, { estado });
-    return exito(
-      estado === 'CERRADO' ? 'El tema quedó cerrado. Ya no recibe comentarios.' : 'El tema volvió a abrirse.',
-      actualizado,
-    );
+    try {
+      const actualizado = await this.temasRepo.actualizar(id, { estado });
+      return exito(
+        estado === 'CERRADO' ? 'El tema quedó cerrado. Ya no recibe comentarios.' : 'El tema volvió a abrirse.',
+        actualizado,
+      );
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  eliminarTema(id: number): Resultado {
+  async eliminarTema(id: number): Promise<Resultado> {
     const tema = this.temasRepo.buscarPorId(id);
     if (!tema) {
       return fallo('El tema no existe.');
@@ -263,43 +311,36 @@ export class ForoFacade {
     if (!this.puedeEliminarTema(tema)) {
       return fallo('No tienes permiso para eliminar este tema.');
     }
-    const idsComentarios = this.comentariosRepo.porTema(id).map((c) => c.id);
-    this.comentariosRepo.eliminarDonde((c) => c.temaId === id);
-    this.reportesRepo.eliminarDonde(
-      (r) =>
-        r.estado === 'PENDIENTE' &&
-        ((r.tipoContenido === 'TEMA' && r.contenidoId === id) ||
-          (r.tipoContenido === 'COMENTARIO' && idsComentarios.includes(r.contenidoId))),
-    );
-    this.temasRepo.eliminar(id);
-    return exito('El tema y sus comentarios fueron eliminados.');
+    try {
+      await this.temasRepo.eliminar(id);
+      this.comentariosRepo.quitarDeTema(id);
+      return exito('El tema y sus comentarios fueron eliminados.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  comentar(temaId: number, contenido: string): Resultado<Comentario> {
-    const usuario = this.auth.usuarioActual();
+  async comentar(temaId: number, contenido: string): Promise<Resultado<Comentario>> {
     const tema = this.temasRepo.buscarPorId(temaId);
-    if (!usuario) {
+    if (!this.auth.usuarioActual()) {
       return fallo('Debes iniciar sesión para comentar.');
     }
     if (!tema || !this.puedeVerTema(tema)) {
       return fallo('El tema no existe.');
     }
     if (tema.estado !== 'ABIERTO') {
-      return fallo('El tema está cerrado y no recibe comentarios.');
+      return fallo(`El tema está ${tema.estado === 'BANEADO' ? 'baneado' : 'cerrado'} y no recibe comentarios.`);
     }
-    const comentario = this.comentariosRepo.crear({
-      temaId,
-      usuarioId: usuario.id,
-      autor: usuario.nombreUsuario,
-      contenido: contenido.trim(),
-      baneado: false,
-      fechaCreacion: new Date().toISOString(),
-      fechaActualizacion: null,
-    });
-    return exito('Tu comentario quedó publicado.', comentario);
+    try {
+      const comentario = await this.comentariosRepo.crear(temaId, contenido.trim());
+      await this.refrescarContador(temaId);
+      return exito('Tu comentario quedó publicado.', comentario);
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  editarComentario(id: number, contenido: string): Resultado<Comentario> {
+  async editarComentario(id: number, contenido: string): Promise<Resultado<Comentario>> {
     const comentario = this.comentariosRepo.buscarPorId(id);
     if (!comentario) {
       return fallo('El comentario no existe.');
@@ -307,14 +348,15 @@ export class ForoFacade {
     if (!this.puedeEditarComentario(comentario)) {
       return fallo('Solo el autor puede editar este comentario.');
     }
-    const actualizado = this.comentariosRepo.actualizar(id, {
-      contenido: contenido.trim(),
-      fechaActualizacion: new Date().toISOString(),
-    });
-    return exito('El comentario quedó actualizado.', actualizado);
+    try {
+      const actualizado = await this.comentariosRepo.actualizar(id, contenido.trim());
+      return exito('El comentario quedó actualizado.', actualizado);
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
   }
 
-  eliminarComentario(id: number): Resultado {
+  async eliminarComentario(id: number): Promise<Resultado> {
     const comentario = this.comentariosRepo.buscarPorId(id);
     if (!comentario) {
       return fallo('El comentario no existe.');
@@ -322,11 +364,22 @@ export class ForoFacade {
     if (!this.puedeEliminarComentario(comentario)) {
       return fallo('No tienes permiso para eliminar este comentario.');
     }
-    this.comentariosRepo.eliminar(id);
-    this.reportesRepo.eliminarDonde(
-      (r) => r.estado === 'PENDIENTE' && r.tipoContenido === 'COMENTARIO' && r.contenidoId === id,
-    );
-    return exito('El comentario fue eliminado.');
+    try {
+      await this.comentariosRepo.eliminar(id);
+      await this.refrescarContador(comentario.temaId);
+      return exito('El comentario fue eliminado.');
+    } catch (error) {
+      return fallo(mensajeDeError(error));
+    }
+  }
+
+  /** Vuelve a pedir el tema (sin sumar visita) para tener el contador de comentarios al día. */
+  private async refrescarContador(temaId: number): Promise<void> {
+    try {
+      await this.temasRepo.obtener(temaId, false);
+    } catch {
+      // El contador se corrige en la próxima recarga; el comentario ya quedó guardado.
+    }
   }
 
   private resumir(temas: Tema[]): ResumenTema[] {

@@ -51,7 +51,10 @@ import { Modal } from './modal';
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" (click)="cancelar.emit()">Cancelar</button>
-          <button type="submit" class="btn" [class.btn-danger]="peligro()" [class.btn-primary]="!peligro()" [disabled]="form.invalid && enviado()">
+          <button type="submit" class="btn" [class.btn-danger]="peligro()" [class.btn-primary]="!peligro()" [disabled]="ocupado() || (form.invalid && enviado())">
+            @if (ocupado()) {
+              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            }
             {{ textoConfirmar() }}
           </button>
         </div>
@@ -71,6 +74,8 @@ export class DialogoMotivo implements OnInit {
   readonly placeholder = input('Explica en pocas palabras qué pasa con este contenido.');
   readonly textoConfirmar = input('Enviar');
   readonly peligro = input(false);
+  /** true mientras la página espera la respuesta del backend: el botón queda deshabilitado. */
+  readonly ocupado = input(false);
   readonly confirmar = output<DatosSancion>();
   readonly cancelar = output<void>();
 
@@ -105,7 +110,7 @@ export class DialogoMotivo implements OnInit {
   protected enviar(): void {
     this.enviado.set(true);
     this.form.markAllAsTouched();
-    if (this.form.invalid) {
+    if (this.form.invalid || this.ocupado()) {
       return;
     }
     const { normaId, motivo } = this.form.getRawValue();

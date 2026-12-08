@@ -2,8 +2,10 @@ export interface Categoria {
   id: number;
   nombre: string;
   descripcion: string;
-  /** Nombre de un ícono de Bootstrap Icons, sin el prefijo "bi-". */
+  /** Nombre de un ícono de Bootstrap Icons, sin el prefijo "bi-". Sale del nombre de la categoría. */
   icono: string;
+  /** Temas que la persona que consulta puede ver en la categoría (lo calcula ms-foro). */
+  cantidadTemas: number;
   fechaCreacion: string;
 }
 
@@ -18,12 +20,16 @@ export const ETIQUETA_ESTADO_TEMA: Record<EstadoTema, string> = {
 export interface Tema {
   id: number;
   categoriaId: number;
+  /** Nombre de la categoría, como lo devuelve ms-foro. */
+  categoria: string;
   usuarioId: number;
   autor: string;
   titulo: string;
   contenido: string;
   estado: EstadoTema;
   vistas: number;
+  /** Comentarios visibles para quien consulta (ms-foro no cuenta los baneados si no modera). */
+  cantidadComentarios: number;
   fechaCreacion: string;
   fechaActualizacion: string | null;
 }

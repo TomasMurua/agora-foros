@@ -38,7 +38,12 @@
         <div class="text-end mb-4">
           <a routerLink="/recuperar-contrasena" class="small">¿Olvidaste tu contraseña?</a>
         </div>
-        <button type="submit" class="btn btn-primary w-100 btn-lg" [disabled]="form.invalid && enviado()">Entrar</button>
+        <button type="submit" class="btn btn-primary w-100 btn-lg" [disabled]="(form.invalid && enviado()) || enviando()" [attr.aria-busy]="enviando()">
+          @if (enviando()) {
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+          }
+          Entrar
+        </button>
       </form>
 
       <div class="cuentas-demo mt-4">

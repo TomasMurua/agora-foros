@@ -65,13 +65,17 @@
     <section class="col-12 col-lg-8 col-xl-9" aria-live="polite">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <p class="mb-0 texto-suave">
-          {{ resultados().length }} {{ resultados().length === 1 ? 'tema encontrado' : 'temas encontrados' }}
+          @if (foro.listo()) {
+            {{ resultados().length }} {{ resultados().length === 1 ? 'tema encontrado' : 'temas encontrados' }}
+          }
         </p>
         @if (auth.estaAutenticado()) {
           <a class="btn btn-primary btn-sm" routerLink="/temas/nuevo"><i class="bi bi-plus-lg" aria-hidden="true"></i> Publicar tema</a>
         }
       </div>
-      @if (resultados().length) {
+      @if (!foro.listo()) {
+        <app-cargando texto="Cargando temas..." />
+      } @else if (resultados().length) {
         <div class="row g-3">
           @for (r of resultados(); track r.tema.id) {
             <div class="col-12 col-xl-6">

@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthFacade } from '../../core/facades/auth.facade';
@@ -26,20 +26,39 @@ export class Perfil {
 
   protected readonly etiquetaRol = ETIQUETA_ROL;
   protected readonly usuario = this.auth.usuarioActual;
-  protected readonly actividad = computed(() => {
-    const u = this.usuario();
-    return u ? this.auth.actividadDe(u.id) : { temas: 0, comentarios: 0 };
-  });
+  /** Cantidad de temas y comentarios propios; los comentarios se cuentan en ms-foro. */
+  protected readonly actividad = signal({ temas: 0, comentarios: 0 });
   protected readonly ultimosTemas = computed(() => this.foro.misTemas().slice(0, 4));
 
   protected readonly confirmandoEliminacion = signal(false);
   protected readonly enviado = signal(false);
+  /** true mientras se espera la respuesta del backend; evita el doble envío. */
+  protected readonly enviando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly passwordEliminar = new FormControl('', {
     nonNullable: true,
     validators: [Validators.required],
   });
   protected readonly formEliminar = new FormGroup({ password: this.passwordEliminar });
+
+  constructor() {
+    // Se vuelve a contar cuando cambia la sesión o cuando terminan de llegar los temas del foro.
+    effect((alLimpiar) => {
+      const u = this.usuario();
+      this.foro.listo();
+      if (!u) {
+        this.actividad.set({ temas: 0, comentarios: 0 });
+        return;
+      }
+      let vigente = true;
+      alLimpiar(() => (vigente = false));
+      void untracked(() => this.auth.actividadDe(u.id)).then((actividad) => {
+        if (vigente) {
+          this.actividad.set(actividad);
+        }
+      });
+    });
+  }
 
   protected abrirEliminacion(): void {
     this.passwordEliminar.reset();
@@ -48,19 +67,23 @@ export class Perfil {
     this.confirmandoEliminacion.set(true);
   }
 
-  protected eliminarCuenta(): void {
+  /** Para un ADMIN la fachada devuelve un error explicativo, que aparece en el modal. */
+  protected async eliminarCuenta(): Promise<void> {
     this.enviado.set(true);
     this.passwordEliminar.markAsTouched();
-    if (this.passwordEliminar.invalid) {
+    if (this.passwordEliminar.invalid || this.enviando()) {
       return;
     }
-    const resultado = this.auth.eliminarCuenta(this.passwordEliminar.value);
+    this.enviando.set(true);
+    const resultado = await this.auth
+      .eliminarCuenta(this.passwordEliminar.value)
+      .finally(() => this.enviando.set(false));
     if (!resultado.ok) {
       this.error.set(resultado.mensaje);
       return;
     }
     this.confirmandoEliminacion.set(false);
     this.notificaciones.exito(resultado.mensaje);
-    this.router.navigate(['/']);
+    void this.router.navigate(['/']);
   }
 }

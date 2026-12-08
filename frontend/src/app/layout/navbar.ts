@@ -45,14 +45,14 @@ export class Navbar {
 
   protected buscar(): void {
     const texto = this.busqueda.value.trim();
-    this.router.navigate(['/explorar'], { queryParams: texto ? { q: texto } : {} });
+    void this.router.navigate(['/explorar'], { queryParams: texto ? { q: texto } : {} });
     this.busqueda.reset();
   }
 
   protected cerrarSesion(): void {
     this.auth.cerrarSesion();
     this.notificaciones.info('Cerraste tu sesión. Vuelve pronto.');
-    this.router.navigate(['/']);
+    void this.router.navigate(['/']);
   }
 
   protected alternarCuenta(evento: Event): void {
