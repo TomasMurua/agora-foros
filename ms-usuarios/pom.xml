@@ -12,7 +12,7 @@
 
     <groupId>cl.agora</groupId>
     <artifactId>ms-usuarios</artifactId>
-    <version>2.0.0</version>
+    <version>3.0.0</version>
     <name>ms-usuarios</name>
     <description>Microservicio de usuarios, roles e inicio de sesion de Agora Foros</description>
 
