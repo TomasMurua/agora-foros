@@ -197,7 +197,7 @@ npm run build                # dist/agora-web
 
 Uso GitFlow, la estrategia de la guía con ramas de largo plazo y ramas por tarea:
 
-- `main` tiene solo versiones entregadas, cada una con su tag (`v2.0.0`).
+- `main` tiene solo versiones entregadas, cada una con su tag (`v2.0.0`, `v3.0.0`).
 - `develop` junta el trabajo de la versión siguiente.
 - `feature/<nombre>` sale de `develop`, tiene una funcionalidad y vuelve a `develop` con un merge.
 - `release/<versión>` sale de `develop` cuando la versión está completa. Ahí se ajustan versión y documentación, y
@@ -213,7 +213,7 @@ Las ramas de la versión 2.0.0 son `feature/arquetipo`, `feature/foro-baneo`, `f
 `feature/ms-moderacion`, `feature/postman-moderacion`, `feature/docker-cloud`, `feature/frontend-angular`,
 `docs/readme-v2`, `fix/revision-v2` (correcciones después de revisar todo contra lo pedido) y `release/2.0.0`.
 Las de la versión 3.0.0 son `feature/api-frontend` (lo que le faltaba al backend para el frontend),
-`feature/frontend-integracion` y `feature/pruebas-frontend`.
+`feature/frontend-integracion`, `feature/pruebas-frontend`, `docs/readme-v3`, `fix/revision-v3` y `release/3.0.0`.
 
 ## Requisitos
 
@@ -233,13 +233,20 @@ docker compose up -d --build
 La primera vez el contenedor de Oracle ejecuta los cuatro scripts de `bd/`, que crean los esquemas, las tablas y los
 datos de prueba. `docker compose down` borra los contenedores, y con ellos los datos.
 
-Para trabajar en el código, levanta solo la base y corre cada servicio con Maven:
+Para trabajar en el código, o para correr todo sin contenedores salvo la base, levanta solo Oracle y corre cada
+servicio con Maven en su propia terminal. El frontend queda en `http://localhost:4200` y su proxy manda cada `/api` al
+puerto de su microservicio:
 
 ```bash
 docker compose up -d oracle
-cd ms-usuarios && ./mvnw spring-boot:run      # y lo mismo en ms-foro y ms-moderacion
-cd frontend && npm install && npm start       # http://localhost:4200
+cd ms-usuarios && RECUPERACION_MOSTRAR_CODIGO=true ./mvnw spring-boot:run
+cd ms-foro && ./mvnw spring-boot:run
+cd ms-moderacion && ./mvnw spring-boot:run
+cd frontend && npm install && npm start
 ```
+
+`RECUPERACION_MOSTRAR_CODIGO=true` hace que la página muestre el código de recuperación de contraseña, como en el
+compose (ver la sección del frontend).
 
 Las variables `DB_URL`, `DB_USER` y `DB_PASSWORD` cambian la conexión. `JWT_SECRET` tiene que ser la misma en los tres
 servicios. Sin ella usan una clave de desarrollo y lo avisan en el log. Con el perfil `cloud` esa clave no sirve y el
@@ -363,11 +370,13 @@ líneas. Quedan fuera del cálculo `main.ts` y los archivos de rutas, que solo d
 `http://localhost:9000` y un token generado en *My Account > Security*:
 
 ```bash
-docker run -d --name sonarqube -p 9000:9000 sonarqube:community   # la primera vez
 cd frontend
 npm run test:cobertura
 SONAR_TOKEN=<token> npm run sonar
 ```
+
+SonarQube se puede instalar desde el ZIP de sonarsource.com y arrancar con `bin/<sistema>/sonar.sh start`
+(`StartSonar.bat` en Windows), o correr en un contenedor con `docker run -d -p 9000:9000 sonarqube:community`.
 
 El último análisis dio 99,8 % de cobertura, 0 bugs, 0 vulnerabilidades, 0 code smells y el quality gate aprobado. Las
 contraseñas de las cuentas de demostración que muestra la página de login llevan `NOSONAR`. Son las mismas de la tabla
