@@ -50,6 +50,10 @@ class ClaimUidTest {
         assertThat(JwtConfig.esIdNumerico("")).isFalse();
         assertThat(JwtConfig.esIdNumerico("4a")).isFalse();
         assertThat(JwtConfig.esIdNumerico("1234567890123456789")).isFalse();
+        assertThat(JwtConfig.esIdNumerico(1.5)).isFalse();
+        assertThat(JwtConfig.esIdNumerico(-3L)).isFalse();
+        assertThat(JwtConfig.esIdNumerico(0)).isFalse();
+        assertThat(JwtConfig.esIdNumerico("007")).isFalse();
     }
 
     private String firmar(Object uid) {

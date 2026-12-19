@@ -9,3 +9,6 @@ Wallet_*/
 deploy/.env
 deploy/wallet/
 node_modules/
+
+# Caché local del análisis de SonarQube
+.sonar/

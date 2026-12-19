@@ -48,6 +48,9 @@ public class JwtConfig {
     }
 
     static boolean esIdNumerico(Object uid) {
-        return uid instanceof Number || (uid instanceof String s && s.matches("\\d{1,18}"));
+        if (uid instanceof Long || uid instanceof Integer) {
+            return ((Number) uid).longValue() > 0;
+        }
+        return uid instanceof String s && s.matches("[1-9]\\d{0,17}");
     }
 }

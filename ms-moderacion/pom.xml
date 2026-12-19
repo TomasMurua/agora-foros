@@ -15,6 +15,7 @@
     <description>Microservicio de moderacion de Agora Foros: normas, reportes y sanciones</description>
     <properties>
         <jacoco.version>0.8.16</jacoco.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
         <!-- SonarQube local: ./mvnw verify sonar:sonar -Dsonar.token=$SONAR_TOKEN -->
         <sonar.projectKey>agora-foros-ms-moderacion</sonar.projectKey>
         <sonar.projectName>Agora Foros - ms-moderacion</sonar.projectName>
@@ -105,6 +106,12 @@
                         </exclude>
                     </excludes>
                 </configuration>
+            </plugin>
+            <plugin>
+                <!-- Análisis en SonarQube con la cobertura de JaCoCo: ./mvnw verify sonar:sonar -Dsonar.token=... -->
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>${sonar-maven-plugin.version}</version>
             </plugin>
             <plugin>
                 <!-- Cobertura de las pruebas: target/site/jacoco/index.html y jacoco.xml para SonarQube -->
