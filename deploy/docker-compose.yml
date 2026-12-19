@@ -54,17 +54,19 @@ services:
 
   ms-usuarios:
     <<: *microservicio
-    image: ${REGISTRY}/agora-foros/ms-usuarios:${TAG:-2.0.0}
+    image: ${REGISTRY}/agora-foros/ms-usuarios:${TAG:-4.0.0}
     environment:
       <<: *entorno
       DB_USER: ${DB_USER_USUARIOS:-USUARIOS_MS}
       DB_PASSWORD: ${DB_PASSWORD_USUARIOS:-AgoraUsr#2026}
+      # Solo para una demostración: la respuesta de recuperar contraseña trae el código (no hay servidor de correo)
+      RECUPERACION_MOSTRAR_CODIGO: ${RECUPERACION_MOSTRAR_CODIGO:-false}
     volumes:
       - ./wallet:/wallet:ro
 
   ms-foro:
     <<: *microservicio
-    image: ${REGISTRY}/agora-foros/ms-foro:${TAG:-2.0.0}
+    image: ${REGISTRY}/agora-foros/ms-foro:${TAG:-4.0.0}
     environment:
       <<: *entorno
       DB_USER: ${DB_USER_FORO:-FORO_MS}
@@ -74,7 +76,7 @@ services:
 
   ms-moderacion:
     <<: *microservicio
-    image: ${REGISTRY}/agora-foros/ms-moderacion:${TAG:-2.0.0}
+    image: ${REGISTRY}/agora-foros/ms-moderacion:${TAG:-4.0.0}
     environment:
       <<: *entorno
       DB_USER: ${DB_USER_MODERACION:-MODERACION_MS}
@@ -85,7 +87,7 @@ services:
       - ./wallet:/wallet:ro
 
   frontend:
-    image: ${REGISTRY}/agora-foros/frontend:${TAG:-2.0.0}
+    image: ${REGISTRY}/agora-foros/frontend:${TAG:-4.0.0}
     restart: unless-stopped
     mem_limit: 64m
 

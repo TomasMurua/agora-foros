@@ -42,8 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * Los códigos viven en memoria: se pierden si el servicio se reinicia y no se comparten entre
  * réplicas. El proyecto no tiene servidor de correo; con app.recuperacion.mostrar-codigo=true el
- * código vuelve en la respuesta. Ese modo es solo para la demo local y nunca debe activarse en un
- * servidor público, porque cualquiera podría cambiar la clave de una cuenta conociendo su correo.
+ * código vuelve en la respuesta. Ese modo es solo para una demostración: con él cualquiera podría
+ * cambiar la clave de una cuenta conociendo su correo. En el servidor público (deploy/) viene apagado y
+ * se enciende solo mientras dura una demo.
  */
 @Slf4j
 @Service

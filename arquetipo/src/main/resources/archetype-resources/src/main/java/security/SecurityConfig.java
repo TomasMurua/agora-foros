@@ -31,7 +31,9 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, JsonSecurityHandlers handlers) throws Exception {
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                // Sin CSRF a propósito: la API no usa sesión ni cookies. El token va en el header Authorization,
+                // que el navegador no manda solo desde otro sitio, así que un ataque CSRF no tiene con qué autenticarse.
+                .csrf(AbstractHttpConfigurer::disable) // NOSONAR
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth

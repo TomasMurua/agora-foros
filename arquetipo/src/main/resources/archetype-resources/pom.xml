@@ -108,6 +108,12 @@
                 </configuration>
             </plugin>
             <plugin>
+                <!-- Análisis en SonarQube con la cobertura de JaCoCo: ./mvnw verify sonar:sonar -Dsonar.token=... -->
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>5.9.0.7382</version>
+            </plugin>
+            <plugin>
                 <!-- Cobertura de las pruebas: target/site/jacoco/index.html y jacoco.xml para SonarQube -->
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>

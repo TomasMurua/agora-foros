@@ -22,6 +22,7 @@ import cl.agora.moderacion.repository.NormaRepository;
 import cl.agora.moderacion.repository.ReporteRepository;
 import cl.agora.moderacion.repository.SancionRepository;
 import cl.agora.moderacion.security.UsuarioActual;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -140,6 +141,140 @@ class ReporteServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
         verify(reporteRepository, never()).save(any());
+    }
+
+    @Test
+    void listarAplicaLosFiltrosDeLaBandeja() {
+        when(reporteRepository.buscar(EstadoReporte.PENDIENTE, TipoContenido.COMENTARIO, 3L))
+                .thenReturn(List.of(reporte(EstadoReporte.PENDIENTE)));
+
+        List<ReporteResponse> reportes = reporteService.listar(EstadoReporte.PENDIENTE, TipoContenido.COMENTARIO, 3L);
+
+        assertThat(reportes).singleElement().satisfies(r -> {
+            assertThat(r.norma()).isEqualTo("N1 Respeto entre usuarios");
+            assertThat(r.normaId()).isEqualTo(1L);
+        });
+    }
+
+    @Test
+    void miosDevuelveLosReportesDelUsuarioDelToken() {
+        when(reporteRepository.findByUsuarioIdOrderByFechaCreacionDesc(4L))
+                .thenReturn(List.of(reporte(EstadoReporte.PENDIENTE)));
+
+        assertThat(reporteService.mios(matias)).extracting(ReporteResponse::usuarioId).containsExactly(4L);
+    }
+
+    @Test
+    void unModeradorVeCualquierReporte() {
+        when(reporteRepository.findById(2L)).thenReturn(Optional.of(reporte(EstadoReporte.PENDIENTE)));
+
+        assertThat(reporteService.obtener(2L, moderador).reportadoPor()).isEqualTo("matias.soto");
+    }
+
+    @Test
+    void unReporteQueNoExisteDevuelve404() {
+        when(reporteRepository.findById(50L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> reporteService.obtener(50L, moderador))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("No existe el reporte con id 50")
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void noSePuedeReportarConUnaNormaDesactivada() {
+        Norma desactivada = norma();
+        desactivada.setActiva(false);
+        when(normaRepository.findById(1L)).thenReturn(Optional.of(desactivada));
+
+        assertThatThrownBy(() -> reporteService.crear(
+                new ReporteCrearRequest(TipoContenido.TEMA, 2L, 1L, "Publicidad de un servidor"), camila, "Bearer t"))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        verify(foroClient, never()).obtener(any(), any(), any());
+    }
+
+    @Test
+    void siElContenidoNoExisteEnElForoNoSeGuardaElReporte() {
+        when(normaRepository.findById(1L)).thenReturn(Optional.of(norma()));
+        when(foroClient.obtener(TipoContenido.TEMA, 99L, "Bearer t"))
+                .thenThrow(ApiException.noEncontrado("No existe el tema con id 99 en el foro"));
+
+        assertThatThrownBy(() -> reporteService.crear(
+                new ReporteCrearRequest(TipoContenido.TEMA, 99L, 1L, "Tema con lenguaje ofensivo"), camila, "Bearer t"))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        verify(reporteRepository, never()).save(any());
+    }
+
+    @Test
+    void unUsuarioNoPuedeResolverReportes() {
+        assertThatThrownBy(() -> reporteService.resolver(2L,
+                new ReporteResolverRequest(EstadoReporte.RESUELTO, null), camila))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(reporteRepository, never()).findById(any());
+    }
+
+    @Test
+    void unReporteNoSeCierraComoPendiente() {
+        assertThatThrownBy(() -> reporteService.resolver(2L,
+                new ReporteResolverRequest(EstadoReporte.PENDIENTE, null), moderador))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void unaObservacionEnBlancoQuedaVacia() {
+        when(reporteRepository.findById(2L)).thenReturn(Optional.of(reporte(EstadoReporte.PENDIENTE)));
+
+        ReporteResponse r = reporteService.resolver(2L,
+                new ReporteResolverRequest(EstadoReporte.RESUELTO, "   "), moderador);
+
+        assertThat(r.estado()).isEqualTo(EstadoReporte.RESUELTO);
+        assertThat(r.observacion()).isNull();
+    }
+
+    @Test
+    void elAdminResuelveSinObservacion() {
+        when(reporteRepository.findById(2L)).thenReturn(Optional.of(reporte(EstadoReporte.PENDIENTE)));
+
+        ReporteResponse r = reporteService.resolver(2L,
+                new ReporteResolverRequest(EstadoReporte.RESUELTO, null), new UsuarioActual(1L, "admin", "ADMIN"));
+
+        assertThat(r.resueltoPor()).isEqualTo("admin");
+        assertThat(r.observacion()).isNull();
+    }
+
+    @Test
+    void elAdminEliminaUnReporteYaRevisado() {
+        Reporte reporte = reporte(EstadoReporte.RESUELTO);
+        when(reporteRepository.findById(2L)).thenReturn(Optional.of(reporte));
+
+        reporteService.eliminar(2L, new UsuarioActual(1L, "admin", "ADMIN"));
+
+        verify(sancionRepository).desvincularReporte(2L);
+        verify(reporteRepository).delete(reporte);
+    }
+
+    @Test
+    void elAutorNoRetiraUnReporteYaRevisado() {
+        when(reporteRepository.findById(2L)).thenReturn(Optional.of(reporte(EstadoReporte.DESCARTADO)));
+
+        assertThatThrownBy(() -> reporteService.eliminar(2L, matias))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(reporteRepository, never()).delete(any());
+    }
+
+    @Test
+    void nadieMasRetiraUnReporteAjeno() {
+        when(reporteRepository.findById(2L)).thenReturn(Optional.of(reporte(EstadoReporte.PENDIENTE)));
+
+        assertThatThrownBy(() -> reporteService.eliminar(2L, moderador))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(sancionRepository, never()).desvincularReporte(any());
     }
 
     private static Norma norma() {
