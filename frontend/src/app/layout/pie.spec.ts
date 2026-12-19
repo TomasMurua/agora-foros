@@ -25,10 +25,10 @@ describe('Pie', () => {
     return Array.from(titulo.parentElement!.querySelectorAll('a')).map((a) => a.getAttribute('href'));
   }
 
-  it('siempre muestra los enlaces para explorar y la nota de la demostración', () => {
+  it('siempre muestra los enlaces para explorar y la nota de cómo funciona', () => {
     expect(el.querySelector('a[href="/explorar"]')!.textContent).toBe('Todos los temas');
     expect(el.querySelector('a[href="/normas"]')!.textContent).toBe('Normas del foro');
-    expect(el.textContent).toContain('Los datos viven en memoria.');
+    expect(el.textContent).toContain('Lo que publicas queda guardado en Oracle.');
   });
 
   it('sin sesión ofrece iniciar sesión, crear cuenta y recuperar la contraseña', () => {

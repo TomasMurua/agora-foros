@@ -40,8 +40,8 @@ import { RouterLink } from '@angular/router';
             </ul>
           </div>
           <div class="col-12 col-lg-2">
-            <h2 class="pie-titulo">Demostración</h2>
-            <p class="small mb-0">Los datos viven en memoria. Al recargar la página vuelven a su estado inicial.</p>
+            <h2 class="pie-titulo">Cómo funciona</h2>
+            <p class="small mb-0">Cada página consulta los microservicios de usuarios, foro y moderación. Lo que publicas queda guardado en Oracle.</p>
           </div>
         </div>
         <hr />
