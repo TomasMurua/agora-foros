@@ -12,7 +12,7 @@
 
     <groupId>cl.agora</groupId>
     <artifactId>ms-foro</artifactId>
-    <version>3.0.0</version>
+    <version>4.0.0</version>
     <name>ms-foro</name>
     <description>Microservicio de categorias, temas y comentarios de Agora Foros</description>
 
