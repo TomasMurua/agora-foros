@@ -30,7 +30,7 @@ services:
 
   ms-usuarios:
     build: ./ms-usuarios
-    image: agora-foros/ms-usuarios:3.0.0
+    image: agora-foros/ms-usuarios:4.0.0
     container_name: agora-ms-usuarios
     depends_on:
       oracle:
@@ -44,7 +44,7 @@ services:
 
   ms-foro:
     build: ./ms-foro
-    image: agora-foros/ms-foro:3.0.0
+    image: agora-foros/ms-foro:4.0.0
     container_name: agora-ms-foro
     depends_on:
       oracle:
@@ -56,7 +56,7 @@ services:
 
   ms-moderacion:
     build: ./ms-moderacion
-    image: agora-foros/ms-moderacion:3.0.0
+    image: agora-foros/ms-moderacion:4.0.0
     container_name: agora-ms-moderacion
     depends_on:
       oracle:
@@ -70,7 +70,7 @@ services:
 
   frontend:
     build: ./frontend
-    image: agora-foros/frontend:3.0.0
+    image: agora-foros/frontend:4.0.0
     container_name: agora-frontend
     ports:
       - "8080:80"

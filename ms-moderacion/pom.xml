@@ -10,7 +10,7 @@
     </parent>
     <groupId>cl.agora</groupId>
     <artifactId>ms-moderacion</artifactId>
-    <version>3.0.0</version>
+    <version>4.0.0</version>
     <name>ms-moderacion</name>
     <description>Microservicio de moderacion de Agora Foros: normas, reportes y sanciones</description>
     <properties>
