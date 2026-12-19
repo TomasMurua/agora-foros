@@ -12,8 +12,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 /** Valida los tokens JWT emitidos por ms-usuarios (HMAC-SHA256 con clave compartida). */
@@ -39,6 +42,15 @@ public class JwtConfig {
 
     @Bean
     JwtDecoder jwtDecoder(SecretKey jwtSecretKey) {
-        return NimbusJwtDecoder.withSecretKey(jwtSecretKey).macAlgorithm(MacAlgorithm.HS256).build();
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey).macAlgorithm(MacAlgorithm.HS256).build();
+        // Además de la firma y la expiración, el token debe traer el id numérico del usuario (claim uid).
+        // Sin esto, un token firmado pero incompleto terminaba en un 500 en vez de un 401.
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault(),
+                new JwtClaimValidator<Object>("uid", JwtConfig::esIdNumerico)));
+        return decoder;
+    }
+
+    static boolean esIdNumerico(Object uid) {
+        return uid instanceof Number || (uid instanceof String s && s.matches("\\d{1,18}"));
     }
 }
