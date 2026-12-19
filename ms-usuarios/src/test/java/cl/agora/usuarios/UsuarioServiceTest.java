@@ -340,6 +340,7 @@ class UsuarioServiceTest {
     void adminNoPuedeCambiarseSuPropioRol() {
         Usuario yo = usuario(1L, "admin", rol(1L, Rol.ADMIN));
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(yo));
+        when(rolRepository.findById(3L)).thenReturn(Optional.of(rol(3L, Rol.USUARIO)));
 
         assertThatThrownBy(() -> conRolesReales().actualizar(1L,
                 new UsuarioActualizarRequest(null, null, null, 3L, null), admin))
@@ -347,6 +348,17 @@ class UsuarioServiceTest {
                 .hasMessage("Un administrador no puede cambiar su propio rol")
                 .extracting("status").isEqualTo(HttpStatus.CONFLICT);
         assertThat(yo.getRol().getNombre()).isEqualTo(Rol.ADMIN);
+    }
+
+    @Test
+    void adminQuePideUnRolInexistenteParaSiMismoRecibe404() {
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario(1L, "admin", rol(1L, Rol.ADMIN))));
+        when(rolRepository.findById(9L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> conRolesReales().actualizar(1L,
+                new UsuarioActualizarRequest(null, null, null, 9L, null), admin))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test

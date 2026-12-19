@@ -2,12 +2,21 @@ package cl.agora.usuarios.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import cl.agora.usuarios.dto.LoginRequest;
+import cl.agora.usuarios.model.Rol;
+import cl.agora.usuarios.model.Usuario;
+import cl.agora.usuarios.repository.UsuarioRepository;
+import cl.agora.usuarios.service.AuthService;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.time.Instant;
+import java.util.Optional;
 import javax.crypto.SecretKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -26,6 +35,27 @@ class ClaimUidTest {
     @Test
     void unTokenConUidNumericoSeAcepta() {
         assertThat(decoder.decode(firmar(7L)).getClaimAsString("uid")).isEqualTo("7");
+    }
+
+    @Test
+    void elTokenQueEntregaElLoginPasaLaValidacion() {
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
+        Rol rol = new Rol();
+        rol.setId(3L);
+        rol.setNombre(Rol.USUARIO);
+        Usuario camila = new Usuario();
+        camila.setId(3L);
+        camila.setNombreUsuario("camila.diaz");
+        camila.setPasswordHash(encoder.encode("Usuario2026!"));
+        camila.setRol(rol);
+        camila.setActivo(true);
+        UsuarioRepository repositorio = mock(UsuarioRepository.class);
+        when(repositorio.buscarPorLogin("camila.diaz")).thenReturn(Optional.of(camila));
+        AuthService auth = new AuthService(repositorio, encoder, config.jwtEncoder(clave), 120);
+
+        String token = auth.login(new LoginRequest("camila.diaz", "Usuario2026!")).token();
+
+        assertThat(((Number) decoder.decode(token).getClaim("uid")).longValue()).isEqualTo(3L);
     }
 
     @Test
@@ -50,6 +80,10 @@ class ClaimUidTest {
         assertThat(JwtConfig.esIdNumerico("")).isFalse();
         assertThat(JwtConfig.esIdNumerico("4a")).isFalse();
         assertThat(JwtConfig.esIdNumerico("1234567890123456789")).isFalse();
+        assertThat(JwtConfig.esIdNumerico(1.5)).isFalse();
+        assertThat(JwtConfig.esIdNumerico(-3L)).isFalse();
+        assertThat(JwtConfig.esIdNumerico(0)).isFalse();
+        assertThat(JwtConfig.esIdNumerico("007")).isFalse();
     }
 
     private String firmar(Object uid) {

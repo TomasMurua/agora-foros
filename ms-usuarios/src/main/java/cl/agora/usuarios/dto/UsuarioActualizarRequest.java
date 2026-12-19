@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
 /** Todos los campos son opcionales: solo se modifican los que vienen en la solicitud. */
 public record UsuarioActualizarRequest(
         @Email(message = "El correo no tiene un formato válido")
-        @Pattern(regexp = ".*\\S.*", message = "El correo no puede quedar vacío")
+        @Size(min = 1, message = "El correo no puede quedar vacío")
         @Size(max = 120, message = "El correo no puede superar 120 caracteres")
         String correo,
 
