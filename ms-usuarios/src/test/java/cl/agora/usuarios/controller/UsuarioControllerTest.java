@@ -299,6 +299,15 @@ class UsuarioControllerTest {
     }
 
     @Test
+    void actualizarConElCorreoVacioDevuelve400() throws Exception {
+        mvc.perform(put("/api/usuarios/3").with(sesion(3L, "camila.diaz", "USUARIO"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"correo\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detalles.correo").value("El correo no puede quedar vacío"));
+        verifyNoInteractions(usuarioService);
+    }
+
+    @Test
     void actualizarSinTokenDevuelve401() throws Exception {
         mvc.perform(put("/api/usuarios/3").contentType(MediaType.APPLICATION_JSON).content("{\"nombreCompleto\":\"Camila\"}"))
                 .andExpect(status().isUnauthorized());

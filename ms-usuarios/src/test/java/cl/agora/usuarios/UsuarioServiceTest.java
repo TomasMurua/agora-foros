@@ -336,6 +336,30 @@ class UsuarioServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void adminNoPuedeCambiarseSuPropioRol() {
+        Usuario yo = usuario(1L, "admin", rol(1L, Rol.ADMIN));
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(yo));
+
+        assertThatThrownBy(() -> conRolesReales().actualizar(1L,
+                new UsuarioActualizarRequest(null, null, null, 3L, null), admin))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("Un administrador no puede cambiar su propio rol")
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        assertThat(yo.getRol().getNombre()).isEqualTo(Rol.ADMIN);
+    }
+
+    @Test
+    void adminPuedeMandarSuMismoRolAlActualizarSusDatos() {
+        Rol admin1 = rol(1L, Rol.ADMIN);
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario(1L, "admin", admin1)));
+        when(rolRepository.findById(1L)).thenReturn(Optional.of(admin1));
+
+        assertThat(conRolesReales().actualizar(1L,
+                new UsuarioActualizarRequest(null, null, "Administrador General", 1L, null), admin).rol())
+                .isEqualTo(Rol.ADMIN);
+    }
+
     /** Servicio con el RolService real sobre el repositorio simulado, para probar la búsqueda del rol. */
     private UsuarioService conRolesReales() {
         return new UsuarioService(usuarioRepository, rolRepository, new RolService(rolRepository, usuarioRepository), encoder);

@@ -108,6 +108,10 @@ public class UsuarioService {
             usuario.setPasswordHash(passwordEncoder.encode(req.password()));
         }
         if (req.rolId() != null) {
+            if (actual.esElMismo(id) && !req.rolId().equals(usuario.getRol().getId())) {
+                // Si el último administrador se quitara el rol, nadie podría volver a administrar el foro
+                throw ApiException.conflicto("Un administrador no puede cambiar su propio rol");
+            }
             usuario.setRol(rolService.buscarEntidad(req.rolId()));
         }
         if (req.activo() != null) {
