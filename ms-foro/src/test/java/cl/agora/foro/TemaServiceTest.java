@@ -22,12 +22,14 @@ import cl.agora.foro.security.UsuarioActual;
 import cl.agora.foro.service.CategoriaService;
 import cl.agora.foro.service.ComentarioService;
 import cl.agora.foro.service.TemaService;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
@@ -128,6 +130,143 @@ class TemaServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("status").isEqualTo(HttpStatus.CONFLICT);
         verify(comentarioRepository, never()).save(any());
+    }
+
+    @Test
+    void buscarConCategoriaInexistenteDevuelve404() {
+        when(categoriaRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> temaService.buscar(null, 99L, null, null, camila))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        verify(temaRepository, never()).buscar(any(), any(), any(), any());
+    }
+
+    @Test
+    void buscarLimpiaLosFiltrosDeTextoYPasaElEstadoComoTexto() {
+        when(categoriaRepository.findById(1L)).thenReturn(Optional.of(categoria(1L)));
+        when(temaRepository.buscar("torneo", 1L, null, "ABIERTO")).thenReturn(List.of(tema(1L, camila)));
+
+        List<TemaResponse> r = temaService.buscar("  torneo ", 1L, "   ", EstadoTema.ABIERTO, camila);
+
+        assertThat(r).extracting(TemaResponse::id).containsExactly(1L);
+    }
+
+    @Test
+    void listarPorCategoriaOcultaLosBaneadosSoloAQuienNoModera() {
+        Tema abierto = tema(1L, camila);
+        Tema baneado = tema(7L, matias);
+        baneado.setEstado(EstadoTema.BANEADO);
+        when(categoriaRepository.findById(1L)).thenReturn(Optional.of(categoria(1L)));
+        when(temaRepository.findByCategoriaIdOrderByFechaCreacionDesc(1L)).thenReturn(List.of(abierto, baneado));
+        when(comentarioRepository.contarPorTemaYBaneo(1L, Boolean.FALSE)).thenReturn(2L);
+        when(comentarioRepository.countByTemaId(1L)).thenReturn(3L);
+
+        assertThat(temaService.listarPorCategoria(1L, camila)).extracting(TemaResponse::cantidadComentarios)
+                .containsExactly(2L);
+        assertThat(temaService.listarPorCategoria(1L, moderador)).extracting(TemaResponse::id)
+                .containsExactly(1L, 7L);
+    }
+
+    @Test
+    void masVistosAcotaElLimiteEntreUnoYVeinte() {
+        when(temaRepository.masVistos(PageRequest.of(0, 1))).thenReturn(List.of(tema(1L, camila)));
+        when(temaRepository.masVistos(PageRequest.of(0, 20))).thenReturn(List.of());
+        when(temaRepository.masVistos(PageRequest.of(0, 5))).thenReturn(List.of(tema(2L, camila)));
+
+        assertThat(temaService.masVistos(0)).extracting(TemaResponse::id).containsExactly(1L);
+        assertThat(temaService.masVistos(100)).isEmpty();
+        assertThat(temaService.masVistos(5)).extracting(TemaResponse::id).containsExactly(2L);
+    }
+
+    @Test
+    void elAutorCambiaTituloContenidoCategoriaYEstado() {
+        Tema tema = tema(1L, camila);
+        when(temaRepository.findById(1L)).thenReturn(Optional.of(tema));
+        when(categoriaRepository.findById(2L)).thenReturn(Optional.of(categoria(2L)));
+
+        TemaResponse r = temaService.actualizar(1L, new TemaActualizarRequest(2L, " Nuevo titulo ",
+                " Contenido nuevo del tema editado ", EstadoTema.CERRADO), camila);
+
+        assertThat(r.categoriaId()).isEqualTo(2L);
+        assertThat(r.titulo()).isEqualTo("Nuevo titulo");
+        assertThat(r.contenido()).isEqualTo("Contenido nuevo del tema editado");
+        assertThat(r.estado()).isEqualTo(EstadoTema.CERRADO);
+        assertThat(r.fechaActualizacion()).isNotNull();
+    }
+
+    @Test
+    void elAutorEditaSoloElContenidoYConservaElEstado() {
+        Tema tema = tema(1L, camila);
+        tema.setEstado(EstadoTema.CERRADO);
+        when(temaRepository.findById(1L)).thenReturn(Optional.of(tema));
+
+        TemaResponse r = temaService.actualizar(1L,
+                new TemaActualizarRequest(null, null, "Contenido corregido por la autora", null), camila);
+
+        assertThat(r.contenido()).isEqualTo("Contenido corregido por la autora");
+        assertThat(r.titulo()).isEqualTo("Tema de prueba");
+        assertThat(r.estado()).isEqualTo(EstadoTema.CERRADO);
+    }
+
+    @Test
+    void otroUsuarioNoPuedeCambiarSoloElContenidoNiSoloLaCategoria() {
+        when(temaRepository.findById(1L)).thenReturn(Optional.of(tema(1L, camila)));
+
+        assertThatThrownBy(() -> temaService.actualizar(1L,
+                new TemaActualizarRequest(null, null, "Contenido ajeno de otro usuario", null), moderador))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> temaService.actualizar(1L, new TemaActualizarRequest(2L, null, null, null), matias))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(categoriaRepository, never()).findById(any());
+    }
+
+    @Test
+    void otroUsuarioNoPuedeCerrarElTema() {
+        when(temaRepository.findById(1L)).thenReturn(Optional.of(tema(1L, camila)));
+
+        assertThatThrownBy(() -> temaService.actualizar(1L, new TemaActualizarRequest(null, null, null, EstadoTema.CERRADO), matias))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void restaurarUnTemaQueNoEstaBaneadoDevuelve409() {
+        when(temaRepository.findById(1L)).thenReturn(Optional.of(tema(1L, camila)));
+
+        assertThatThrownBy(() -> temaService.cambiarBaneo(1L, false, moderador))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("El tema no está baneado")
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void sinSesionNoSePuedeBanearUnTema() {
+        assertThatThrownBy(() -> temaService.cambiarBaneo(1L, true, null))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void banearUnTemaInexistenteDevuelve404() {
+        when(temaRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> temaService.cambiarBaneo(99L, true, moderador))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void elAutorEliminaSuTema() {
+        Tema tema = tema(1L, camila);
+        when(temaRepository.findById(1L)).thenReturn(Optional.of(tema));
+        when(comentarioRepository.eliminarPorTema(1L)).thenReturn(2);
+
+        temaService.eliminar(1L, camila);
+
+        verify(temaRepository).delete(tema);
     }
 
     private static Categoria categoria(Long id) {
