@@ -241,6 +241,80 @@ class RecuperacionServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void elConstructorDeSpringUsaElRelojDelSistema() {
+        RecuperacionService conReloj = new RecuperacionService(usuarioRepository, encoder, false, 10);
+        Instant antes = Instant.now();
+
+        RecuperacionResponse r = conReloj.solicitar(new RecuperacionSolicitudRequest("nadie@agora.cl"));
+
+        assertThat(r.codigo()).isNull();
+        assertThat(r.expiraEn()).isBetween(antes.plus(Duration.ofMinutes(10)), Instant.now().plus(Duration.ofMinutes(10)));
+    }
+
+    @Test
+    void unCodigoNuloCuentaComoUnIntentoFallido() {
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        service.solicitar(new RecuperacionSolicitudRequest(CORREO));
+
+        assertThatThrownBy(() -> service.verificar(new RecuperacionVerificarRequest(CORREO, null)))
+                .hasMessage("El código no es correcto. Te quedan 2 intentos");
+    }
+
+    @Test
+    void siLaLimpiezaLiberaEspacioNoSeDescartaNingunCorreo() {
+        for (int i = 0; i < RecuperacionService.MAX_CORREOS; i++) {
+            service.solicitar(new RecuperacionSolicitudRequest("azar" + i + "@prueba.cl"));
+        }
+
+        reloj.avanzar(Duration.ofMinutes(61));
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        service.solicitar(new RecuperacionSolicitudRequest(CORREO));
+
+        assertThat(service.correosEnMemoria()).isEqualTo(1);
+    }
+
+    @Test
+    void laLimpiezaConservaLosFallosDeLaUltimaHora() {
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        String codigo = service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo();
+        reloj.avanzar(Duration.ofMinutes(5));
+        fallar(1, codigo);
+
+        // El pedido ya salió de la ventana, pero el fallo de hace 56 minutos todavía cuenta
+        reloj.avanzar(Duration.ofMinutes(56));
+        service.limpiar();
+        assertThat(service.correosEnMemoria()).isEqualTo(1);
+
+        reloj.avanzar(Duration.ofMinutes(5));
+        service.limpiar();
+        assertThat(service.correosEnMemoria()).isZero();
+    }
+
+    @Test
+    void unCodigoAnuladoSaleDeMemoriaPasadaLaHora() {
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        fallar(3, service.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo());
+
+        reloj.avanzar(Duration.ofMinutes(61));
+        service.limpiar();
+
+        assertThat(service.correosEnMemoria()).isZero();
+    }
+
+    @Test
+    void laLimpiezaNoBorraUnCodigoQueSigueVigente() {
+        RecuperacionService largo = new RecuperacionService(usuarioRepository, encoder, true, 120, reloj);
+        when(usuarioRepository.findByCorreoIgnoreCase(CORREO)).thenReturn(Optional.of(camila));
+        String codigo = largo.solicitar(new RecuperacionSolicitudRequest(CORREO)).codigo();
+
+        reloj.avanzar(Duration.ofMinutes(61));
+        largo.limpiar();
+
+        assertThat(largo.correosEnMemoria()).isEqualTo(1);
+        assertThat(largo.verificar(new RecuperacionVerificarRequest(CORREO, codigo)).mensaje()).startsWith("Código verificado");
+    }
+
     /** Reloj que la prueba puede adelantar para simular el vencimiento. */
     private static final class RelojAjustable extends Clock {
         private Instant ahora;

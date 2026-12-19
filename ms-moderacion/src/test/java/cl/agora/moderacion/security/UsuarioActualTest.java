@@ -27,10 +27,32 @@ class UsuarioActualTest {
     void moderadorYAdminPuedenModerar() {
         assertThat(UsuarioActual.desde(token("MODERADOR")).puedeModerar()).isTrue();
         assertThat(UsuarioActual.desde(token("ADMIN")).esAdmin()).isTrue();
+        assertThat(UsuarioActual.desde(token("ADMIN")).puedeModerar()).isTrue();
     }
 
     @Test
     void sinTokenNoHayUsuario() {
         assertThat(UsuarioActual.desde(null)).isNull();
+    }
+
+    @Test
+    void elUidTambienPuedeVenirComoTexto() {
+        Jwt jwt = Jwt.withTokenValue("t").header("alg", "HS256").subject("fernanda.lagos")
+                .claim("uid", "5").claim("rol", "MODERADOR").build();
+
+        UsuarioActual actual = UsuarioActual.desde(jwt);
+
+        assertThat(actual.id()).isEqualTo(5L);
+        assertThat(actual.esModerador()).isTrue();
+        assertThat(actual.esAdmin()).isFalse();
+    }
+
+    @Test
+    void esElMismoComparaPorId() {
+        UsuarioActual actual = new UsuarioActual(3L, "camila.diaz", "USUARIO");
+
+        assertThat(actual.esElMismo(4L)).isFalse();
+        assertThat(actual.esElMismo(null)).isFalse();
+        assertThat(new UsuarioActual(null, "anonimo", "USUARIO").esElMismo(3L)).isFalse();
     }
 }
