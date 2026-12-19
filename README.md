@@ -6,8 +6,10 @@ foro lo reporta, y un moderador o administrador lo banea.
 
 La versión 2.0.0 agregó el tercer microservicio (`ms-moderacion`), el frontend, un arquetipo Maven del que salen
 los tres microservicios y el despliegue con Docker en la nube. En la 3.0.0 el frontend dejó las listas en memoria y
-usa los tres microservicios, así que lo que se ve y se cambia en la página se lee y se guarda en Oracle. Esta versión
-también agrega pruebas unitarias del frontend con Karma y Jasmine, y mide la cobertura en SonarQube.
+usa los tres microservicios, así que lo que se ve y se cambia en la página se lee y se guarda en Oracle. Esa versión
+también agregó pruebas unitarias del frontend con Karma y Jasmine, y la cobertura en SonarQube. La 4.0.0 suma las
+pruebas unitarias de los tres microservicios, con lo que el frontend y el backend pasan el 80 % de cobertura en
+SonarQube, y deja esta versión desplegada en la nube.
 
 ## Arquitectura
 
@@ -75,16 +77,17 @@ sequenceDiagram
 
 ## Arquetipo
 
-`arquetipo/` es un arquetipo Maven (`cl.agora:agora-microservicio-archetype:1.1.0`). Lo armé con lo que
+`arquetipo/` es un arquetipo Maven (`cl.agora:agora-microservicio-archetype:1.2.0`). Lo armé con lo que
 `ms-usuarios` y `ms-foro` tenían en común. Genera un microservicio que ya trae:
 
 - Spring Boot 3.5 con Java 21 y los paquetes `controller`, `service`, `repository`, `model`, `dto`, `hateoas`,
   `exception` y `security`.
-- Seguridad sin estado con el token JWT de `ms-usuarios` y el rol en el claim `rol`.
+- Seguridad sin estado con el token JWT de `ms-usuarios`, el rol en el claim `rol` y el id del usuario en `uid`. Desde
+  la 1.2.0 un token sin `uid` numérico se rechaza con 401.
 - Errores en JSON con un `@RestControllerAdvice` y respuestas 401 y 403 con el mismo formato.
 - Conexión a Oracle por variables de entorno, local o con el Wallet de Oracle Cloud (`ojdbc11` + `oraclepki`).
 - Actuator con health checks, un Dockerfile de dos etapas y un test de la seguridad.
-- JaCoCo y la configuración de SonarQube, desde la versión 1.1.0.
+- JaCoCo y la configuración de SonarQube (con `sonar-maven-plugin` desde la 1.2.0).
 
 Para dejarlo disponible en el equipo, cada persona lo instala una vez en su repositorio Maven local. `mvn install`
 también corre la prueba del arquetipo, que genera un proyecto de ejemplo y lo compila con sus tests.
@@ -97,7 +100,7 @@ Después se crea un microservicio nuevo así. Con estos parámetros (y la versi�
 
 ```bash
 mvn archetype:generate -DarchetypeGroupId=cl.agora -DarchetypeArtifactId=agora-microservicio-archetype \
-  -DarchetypeVersion=1.1.0 -DgroupId=cl.agora -DartifactId=ms-moderacion -Dversion=2.0.0 \
+  -DarchetypeVersion=1.2.0 -DgroupId=cl.agora -DartifactId=ms-moderacion -Dversion=2.0.0 \
   -Dpackage=cl.agora.moderacion -DnombreServicio=Moderacion -Dpuerto=8083 -DesquemaBd=MODERACION_MS
 ```
 
@@ -161,7 +164,8 @@ Recuperar contraseña pide el correo, después el código de seis dígitos y al 
 5 fallos por hora. Un correo sin cuenta recibe un código señuelo que nadie conoce, así que pedir y verificar responden
 lo mismo exista o no la cuenta, y la recuperación no sirve para averiguar qué correos están registrados. No hay servidor de correo, así que en `docker-compose.yml` la variable `RECUPERACION_MOSTRAR_CODIGO=true`
 hace que la respuesta traiga el código y la página lo muestre. Con eso cualquiera que sepa un correo podría cambiar
-esa contraseña, así que es solo para la demo local y el compose de `deploy/` no la activa. Como no hay pagos en el
+esa contraseña, así que es solo para una demostración. El compose de `deploy/` la deja en `false`, y se enciende
+solo mientras dura una demo, con `RECUPERACION_MOSTRAR_CODIGO=true` en `deploy/.env`. Como no hay pagos en el
 caso, no hay ninguna pantalla de pago.
 
 Patrones del frontend:
@@ -197,7 +201,7 @@ npm run build                # dist/agora-web
 
 Uso GitFlow, la estrategia de la guía con ramas de largo plazo y ramas por tarea:
 
-- `main` tiene solo versiones entregadas, cada una con su tag (`v2.0.0`, `v3.0.0`).
+- `main` tiene solo versiones entregadas, cada una con su tag (`v2.0.0`, `v3.0.0`, `v4.0.0`).
 - `develop` junta el trabajo de la versión siguiente.
 - `feature/<nombre>` sale de `develop`, tiene una funcionalidad y vuelve a `develop` con un merge.
 - `release/<versión>` sale de `develop` cuando la versión está completa. Ahí se ajustan versión y documentación, y
@@ -214,6 +218,8 @@ Las ramas de la versión 2.0.0 son `feature/arquetipo`, `feature/foro-baneo`, `f
 `docs/readme-v2`, `fix/revision-v2` (correcciones después de revisar todo contra lo pedido) y `release/2.0.0`.
 Las de la versión 3.0.0 son `feature/api-frontend` (lo que le faltaba al backend para el frontend),
 `feature/frontend-integracion`, `feature/pruebas-frontend`, `docs/readme-v3`, `fix/revision-v3` y `release/3.0.0`.
+Las de la versión 4.0.0 son `feature/pruebas-backend`, `fix/detalles-eft` (texto del pie de página y opciones del
+despliegue), `docs/readme-v4` y `release/4.0.0`.
 
 ## Requisitos
 
@@ -255,7 +261,7 @@ servicio no arranca. Para revisar los datos con SQL Developer, conéctate a `loc
 
 ## Despliegue en la nube
 
-La versión 2.0.0 corre en https://agora-foros.eastus2.cloudapp.azure.com, una VM de Azure con Docker. Las imágenes
+La versión 4.0.0 corre en https://agora-foros.eastus2.cloudapp.azure.com, una VM de Azure con Docker. Las imágenes
 se publican en Azure Container Registry y la VM solo las descarga, no compila nada. `deploy/docker-compose.yml` levanta
 Oracle, los tres microservicios, el frontend y Caddy, que saca el certificado HTTPS y reparte las rutas por prefijo
 según el diagrama de arriba. Los microservicios corren con el perfil `cloud`, que exige una clave JWT propia. El estado
@@ -283,7 +289,7 @@ Así lo desplegué, en la región `eastus2`:
 
    ```bash
    az acr login --name agoraforos
-   deploy/publicar-imagenes.sh agoraforos.azurecr.io 2.0.0
+   deploy/publicar-imagenes.sh agoraforos.azurecr.io 4.0.0
    ```
 
 3. En la VM, instalar Docker, clonar el repositorio, completar `deploy/.env` a partir de `deploy/.env.example` y
@@ -299,7 +305,8 @@ Así lo desplegué, en la región `eastus2`:
    docker compose pull && docker compose up -d
    ```
 
-4. Para actualizar, se publican imágenes nuevas y en la VM se corre `docker compose pull && docker compose up -d`.
+4. Para actualizar, se publican imágenes nuevas, se cambia `TAG` en `deploy/.env` y en la VM se corre
+   `docker compose pull && docker compose up -d`. La base queda en su volumen, así que los datos no se pierden.
 
 Con `COMPOSE_PROFILES=oracle-local` en `deploy/.env`, la base de datos corre como un contenedor más de la VM, con un
 volumen para que los datos sobrevivan a los reinicios. El puerto 1521 no queda expuesto a internet. Para revisarla desde
@@ -384,19 +391,36 @@ de usuarios de prueba y las dejé públicas a propósito.
 
 ### Backend
 
-Cada microservicio tiene pruebas de sus servicios con JUnit 5 y Mockito, y `ms-moderacion` también prueba las
-estrategias y el cliente de `ms-foro`. Son 19 en `ms-usuarios`, 21 en `ms-foro` y 25 en `ms-moderacion`. JaCoCo mide la
-cobertura, y cada `pom.xml` trae la clave de su proyecto en SonarQube (`agora-foros-ms-usuarios`, `agora-foros-ms-foro`
-y `agora-foros-ms-moderacion`).
+Cada microservicio tiene pruebas unitarias con JUnit 5, Mockito y el soporte de pruebas de Spring Security. Son 163 en
+`ms-usuarios`, 160 en `ms-foro` y 164 en `ms-moderacion`, y ninguna necesita Oracle ni red:
+
+- Los servicios se prueban con los repositorios simulados con Mockito: reglas de negocio, permisos por rol, conflictos y
+  datos que no existen.
+- Los controladores se prueban con `@WebMvcTest` y la configuración de seguridad real. Las pruebas mandan tokens con el
+  rol de cada caso y revisan el JSON de la respuesta, los enlaces HATEOAS y los errores 400, 401, 403, 404 y 409.
+- Otras pruebas firman tokens HS256 de verdad y los pasan por el decodificador del servicio: vencidos, firmados con otra
+  clave, sin `uid` o mal formados.
+- En `ms-moderacion`, el cliente de `ms-foro` se prueba con `MockRestServiceServer`, incluidos los casos en que
+  `ms-foro` responde con error o no contesta, y las cuatro estrategias de moderación con su fábrica.
+
+JaCoCo mide la cobertura al correr las pruebas y deja `target/site/jacoco/jacoco.xml`, que es lo que lee SonarQube.
+Cada `pom.xml` trae la clave de su proyecto (`agora-foros-ms-usuarios`, `agora-foros-ms-foro` y
+`agora-foros-ms-moderacion`). Queda fuera solo la clase `*Application`, que únicamente arranca Spring.
 
 ```bash
 cd ms-usuarios
-./mvnw test                                   # informe en target/site/jacoco/index.html
-./mvnw verify sonar:sonar -Dsonar.token=<token>
+./mvnw verify                                  # pruebas e informe en target/site/jacoco/index.html
+./mvnw sonar:sonar -Dsonar.token=<token>       # después de verify, sube el análisis a SonarQube
 ```
 
-La cobertura del backend todavía es baja, entre 36 y 45 % de las líneas, porque los controladores y la seguridad los
-pruebo con la colección de Postman y no con pruebas unitarias.
+El último análisis en SonarQube dio 99,8 % de cobertura en `ms-usuarios` y 100 % en `ms-foro` y `ms-moderacion`, los
+tres con 0 bugs, 0 vulnerabilidades, 0 code smells y el quality gate aprobado. La configuración de seguridad desactiva
+CSRF y lleva `NOSONAR` con la razón al lado: la API no usa sesión ni cookies, y el token viaja en el header
+`Authorization`, que el navegador no agrega solo en una solicitud que arma otro sitio.
+
+Hoy JaCoCo da 100 % de líneas en los tres. En ramas, `ms-foro` y `ms-moderacion` llegan a 100 % y `ms-usuarios` a
+99,5 %. La rama que falta es un código de recuperación correcto para un correo sin cuenta, que solo se alcanza
+adivinando un número al azar.
 
 ## Usuarios de prueba
 
