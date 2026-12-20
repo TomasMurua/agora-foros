@@ -201,7 +201,7 @@ npm run build                # dist/agora-web
 
 Uso GitFlow, la estrategia de la guía con ramas de largo plazo y ramas por tarea:
 
-- `main` tiene solo versiones entregadas, cada una con su tag (`v2.0.0`, `v3.0.0`, `v4.0.0`).
+- `main` tiene solo versiones entregadas, cada una con su tag (`v2.0.0`, `v3.0.0`, `v4.0.0`, `v4.0.1`).
 - `develop` junta el trabajo de la versión siguiente.
 - `feature/<nombre>` sale de `develop`, tiene una funcionalidad y vuelve a `develop` con un merge.
 - `release/<versión>` sale de `develop` cuando la versión está completa. Ahí se ajustan versión y documentación, y
@@ -219,7 +219,14 @@ Las ramas de la versión 2.0.0 son `feature/arquetipo`, `feature/foro-baneo`, `f
 Las de la versión 3.0.0 son `feature/api-frontend` (lo que le faltaba al backend para el frontend),
 `feature/frontend-integracion`, `feature/pruebas-frontend`, `docs/readme-v3`, `fix/revision-v3` y `release/3.0.0`.
 Las de la versión 4.0.0 son `feature/pruebas-backend`, `fix/detalles-eft` (texto del pie de página y opciones del
-despliegue), `docs/readme-v4` y `release/4.0.0`.
+despliegue), `fix/revision-v4` (correcciones que salieron de las pruebas del backend), `fix/sonar-backend` (análisis
+de SonarQube en los microservicios), `docs/readme-v4` y `release/4.0.0`. Después, `hotfix/readme-ramas` completó esta
+lista en `main` con el tag `v4.0.1`, que solo cambia la documentación.
+
+```bash
+git log --oneline --graph --all     # historial con todas las ramas y los merges
+git tag                              # v2.0.0, v3.0.0, v4.0.0, v4.0.1
+```
 
 ## Requisitos
 
